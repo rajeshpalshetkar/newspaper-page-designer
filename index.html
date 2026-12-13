@@ -13,17 +13,46 @@
 .admin-link{background:#fff;color:#172033;text-decoration:none;border:1px solid #cbd2dc;border-radius:8px;padding:9px 12px;font-size:13px;font-weight:700}
 .save-state{font-size:11px;color:#e3c77e;white-space:nowrap}
 @media(max-width:700px){.admin-link{padding:8px;font-size:11px}}
+
+/* Marathi weekly newspaper front-page template */
+.paper{padding:8mm 8mm 9mm}
+.masthead{border-bottom:0;margin-bottom:5px;padding-bottom:3px}
+.paper-title{font-family:"Noto Serif Devanagari",serif;font-size:48px;line-height:1.05;letter-spacing:-1px;color:#c7192d;text-shadow:0 1px 0 #f3d9dc}
+.paper-meta{background:#191919;color:#fff;border:0;padding:6px 8px;margin:7px 0 10px;font-weight:700;gap:7px;flex-wrap:wrap}
+.paper-meta span{color:#fff}
+.front-top{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:5px 0 9px}
+.front-story{border:1px solid #d6d6d6;padding:5px;min-width:0}
+.front-story h2{font-family:"Noto Serif Devanagari",serif;font-size:17px;line-height:1.35;text-align:center;margin:0 0 5px}
+.front-story .strap{font-weight:800;text-align:center;background:#8e267f;color:#fff;padding:5px;font-size:13px;line-height:1.35;margin:4px 0}
+.front-story.blue .strap{background:#292b85}
+.front-story p{font-family:"Noto Serif Devanagari",serif;font-size:10px;line-height:1.55;margin:4px 0}
+.front-story img{width:100%;height:115px;object-fit:cover}
+.front-banner{font-family:"Noto Serif Devanagari",serif;color:#c7192d;font-size:27px;line-height:1.25;font-weight:800;text-align:center;margin:8px 0 7px;padding:5px 0;border-top:2px solid #222;border-bottom:1px solid #222}
+.photo-strip{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:6px 0 8px}
+.photo-slot{min-height:105px;background:#eee;border:1px solid #bbb;display:flex;align-items:center;justify-content:center;text-align:center;color:#666;font-size:11px;padding:4px}
+.photo-slot img{width:100%;height:105px;object-fit:cover}
+.paper .lead{font-size:22px;margin:6px 0;padding:0 0 5px}
+.paper .news-grid{gap:6px}
+.paper .news-block h2{font-size:15px}
+.paper .news-block p{font-size:10px;line-height:1.55}
+@media(max-width:700px){.front-top{grid-template-columns:1fr}.photo-strip{grid-template-columns:repeat(2,1fr)}}
 </style></head>
 <body>
 <header class="top"><div class="brand">NEWSPAPER PAGE DESIGNER <small>EDITORIAL LAYOUT STUDIO · MVP 0.3</small></div><div class="actions"><select id="pageSize" aria-label="Page size"><option value="a3" selected>A3</option><option value="a4">A4</option></select><a class="admin-link" href="admin.html">Admin Dashboard</a><button id="newPage">नवीन पान</button><button id="save" class="dark">Save JSON</button><button id="export" class="primary">Export / PDF</button></div></header>
 <main class="layout">
 <aside class="panel left"><h3>डिझाईन टूल्स</h3><button class="tool" data-add="news">＋ बातमी जोडा</button><button class="tool" data-add="wide">▤ मोठी बातमी जोडा</button><button class="tool" data-add="photo">▧ फोटो जोडा</button><button class="tool" data-add="ad">▣ जाहिरात बॉक्स</button><button class="tool" data-add="headline">T मुख्य हेडलाईन</button><hr><h3>पानाची सेटिंग</h3><label class="label">वृत्तपत्राचे नाव</label><input class="field" id="paperName" value="महाराष्ट्र गुन्हे समाचार"><label class="label">आवृत्ती / दिनांक</label><input class="field" id="edition" value="मुंबई · साप्ताहिक · दिनांक"><label class="label">कॉलम संख्या</label><select class="field" id="columns"><option>2</option><option selected>3</option><option>4</option></select><p class="hint">बातमी निवडण्यासाठी तिच्यावर क्लिक करा. मजकूर थेट पानावर संपादित करता येतो.</p><input type="file" id="jsonInput" accept="application/json" hidden><button class="tool" id="loadJson">Load JSON Project</button><div class="status" id="status">Ready · Browser-based editor</div><div class="status" id="saveState">Local AutoSave तयार आहे</div></aside>
 <section class="workspace"><article class="paper a3" id="paper">
-<div class="masthead"><div class="paper-title" id="mastTitle" contenteditable="true">महाराष्ट्र गुन्हे समाचार</div><div class="paper-meta"><span contenteditable="true">वर्ष : १</span><span contenteditable="true">अंक : १</span><span contenteditable="true">मुंबई</span><span contenteditable="true">साप्ताहिक</span><span contenteditable="true">मूल्य : ₹ ५</span></div></div>
-<div class="lead" contenteditable="true">आपल्या वृत्तपत्राची मुख्य बातमी येथे लिहा</div>
+<div class="masthead"><div style="display:flex;justify-content:space-between;align-items:center;font-size:9px;font-weight:700"><span contenteditable="true">उद्या माहितीचा शोध घेणारे मराठी साप्ताहिक</span><span contenteditable="true">yourpaper@email.com</span></div><div class="paper-title" id="mastTitle" contenteditable="true">महाराष्ट्र गुन्हे समाचार</div><div style="display:flex;justify-content:space-between;align-items:center;font-size:10px;font-weight:700"><span contenteditable="true">संपादक : __________________</span><span contenteditable="true">RNI : __________________</span></div><div class="paper-meta"><span contenteditable="true">वर्ष : १</span><span contenteditable="true">अंक : १</span><span contenteditable="true">मुंबई</span><span contenteditable="true">साप्ताहिक</span><span contenteditable="true">दिनांक : __________</span><span contenteditable="true">मूल्य : ₹ ५</span><span contenteditable="true">पृष्ठ - १</span></div></div>
+<div class="front-top">
+<section class="front-story"><h2 contenteditable="true">पहिल्या महत्त्वाच्या बातमीचे शीर्षक येथे लिहा</h2><div class="strap" contenteditable="true">मुख्य बातमीचा ठळक उपमथळा येथे लिहा</div><div class="photo-slot" contenteditable="true">मुख्य बातमीचा फोटो येथे जोडा</div><p contenteditable="true">बातमीचा संक्षिप्त मजकूर येथे लिहा. प्रतिनिधीचे नाव, ठिकाण आणि महत्त्वाचे तपशील या जागेत द्या.</p></section>
+<section class="front-story blue"><h2 contenteditable="true">दुसऱ्या महत्त्वाच्या बातमीचे शीर्षक येथे लिहा</h2><div class="strap" contenteditable="true">दुसऱ्या बातमीचा ठळक उपमथळा येथे लिहा</div><div class="photo-slot" contenteditable="true">दुसऱ्या बातमीचा फोटो येथे जोडा</div><p contenteditable="true">या विभागात दुसऱ्या मुख्य बातमीचा संक्षिप्त मजकूर, प्रतिनिधीचे नाव आणि ठिकाण लिहा.</p></section>
+</div>
+<div class="front-banner" contenteditable="true">वृत्तपत्राची मुख्य ठळक बातमी येथे लिहा</div>
+<div class="photo-strip"><div class="photo-slot" contenteditable="true">फोटो १</div><div class="photo-slot" contenteditable="true">फोटो २</div><div class="photo-slot" contenteditable="true">फोटो ३</div><div class="photo-slot" contenteditable="true">फोटो ४</div></div>
+<div class="lead" contenteditable="true">मुख्य बातमीचे शीर्षक किंवा ठळक मथळा येथे लिहा</div>
 <div class="news-grid" id="newsGrid">
-<section class="news-block" contenteditable="true"><h2>मुख्य बातमीचे शीर्षक येथे लिहा</h2><div class="byline">प्रतिनिधी · मुंबई</div><p>बातमीचा मजकूर येथे लिहा. हा नमुना मजकूर आहे. बातमीचा परिच्छेद येथे संपादित करा. वृत्तपत्राच्या पानावर योग्य मांडणी करण्यासाठी मजकूर थेट निवडून बदलता येतो.</p></section>
-<section class="news-block" contenteditable="true"><h2>दुसरी महत्त्वाची बातमी</h2><div class="byline">विशेष प्रतिनिधी</div><p>बातमीचा मजकूर येथे लिहा. आवश्यकतेनुसार शीर्षक, उपशीर्षक आणि परिच्छेद बदला.</p></section>
+<section class="news-block" contenteditable="true"><h2>मुख्य बातमीचे शीर्षक येथे लिहा</h2><div class="byline">प्रतिनिधी · मुंबई</div><p>बातमीचा सविस्तर मजकूर येथे लिहा. हा विभाग वृत्तपत्राच्या पहिल्या पानावरील मुख्य बातमीसाठी आहे. परिच्छेद, महत्त्वाचे तपशील आणि प्रतिनिधीची माहिती संपादित करा.</p></section>
+<section class="news-block" contenteditable="true"><h2>दुसरी महत्त्वाची बातमी</h2><div class="byline">विशेष प्रतिनिधी</div><p>बातमीचा मजकूर येथे लिहा. आवश्यकतेनुसार शीर्षक, उपशीर्षक आणि परिच्छेद बदला. पानाच्या मांडणीनुसार मजकूर संपादित करा.</p></section>
 <section class="news-block" contenteditable="true"><h2>स्थानिक घडामोडी</h2><div class="byline">वार्ताहर</div><p>स्थानिक बातमीचा मजकूर येथे लिहा. फोटो किंवा जाहिरात ब्लॉकही जोडता येईल.</p></section>
 </div></article></section>
 <aside class="panel right"><h3>निवडलेला घटक</h3><p class="hint" id="selectionHelp">पानावरील बातमी किंवा घटक निवडा.</p><label class="label">Layout</label><select class="field" id="blockLayout"><option value="">Default</option><option value="wide">2 Columns Wide</option><option value="full">Full Width</option></select><button class="tool" id="deleteBlock">निवडलेला घटक हटवा</button><hr><h3>टीप</h3><p class="hint">ही MVP आवृत्ती आहे. PDF साठी Export / PDF वापरा. Print संवादात “Save as PDF” निवडा. व्यावसायिक 300 DPI प्रेस PDF, bleed, CMYK आणि font embedding पुढील आवृत्तीत जोडले जातील.</p></aside>
