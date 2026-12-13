@@ -15,7 +15,7 @@ A browser-based newspaper page layout editor MVP for Marathi, Hindi and English 
 Open `index.html` in a modern browser. For best Devanagari typography, use an internet connection so Google Fonts can load.
 
 ## GitHub Pages
-Repository Settings → Pages → Deploy from a branch → `main` → `/(root)`.
+The site is deployed using **GitHub Actions**. In repository Settings → Pages, set Source to **GitHub Actions**. A push to the `main` branch triggers a fresh deployment.
 
 ## Roadmap
 1. Multi-page issue manager and page thumbnails
