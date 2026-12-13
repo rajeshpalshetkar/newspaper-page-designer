@@ -73,7 +73,7 @@ window.addEventListener('beforeunload',saveLocalDraft);
 function restoreLocalDraft(){
   const id=currentProjectId(),p=readProjects()[id];
   if(!p)return;
-  if(p.html)paper.innerHTML=p.html;
+  if(p.html){const holder=document.createElement('div');holder.innerHTML=p.html;const savedGrid=holder.querySelector('#newsGrid');if(savedGrid)grid.innerHTML=savedGrid.innerHTML;const savedTitle=holder.querySelector('#mastTitle');if(savedTitle)document.getElementById('mastTitle').textContent=savedTitle.textContent;const savedLead=holder.querySelector('.lead');if(savedLead)document.querySelector('.lead').textContent=savedLead.textContent;const savedMeta=holder.querySelector('.paper-meta');if(savedMeta)document.querySelector('.paper-meta').innerHTML=savedMeta.innerHTML;}
   document.getElementById('paperName').value=p.title||'';
   const mast=document.getElementById('mastTitle');if(mast)mast.textContent=p.title||'';
   document.getElementById('edition').value=p.edition||'';
