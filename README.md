@@ -1,29 +1,25 @@
-# Newspaper Page Designer
+# Marathi Newspaper DTP Studio (Newspaper Page Designer)
 
-A browser-based newspaper page layout editor MVP for Marathi, Hindi and English editorial workflows.
+A professional browser-based Marathi Newspaper Desktop Publishing (DTP) Studio built with React, TypeScript, Vite, Tailwind CSS, IndexedDB, and `pdf-lib`.
 
-## Current MVP
-- A4/A3 canvas presets
-- Editable masthead, edition line and lead headline
-- Add news blocks, wide blocks, photo blocks and advertisement blocks
-- Editable text directly on the page
-- Select a block, change its width or delete it
-- Save/load project JSON
-- Print dialog export (choose **Save as PDF**)
+## Features
+- **A3 & A4 Print Dimensions**: Defaults to A3 Portrait (`297 × 420 mm`), with A4 (`210 × 297 mm`), Landscape/Portrait orientation, and adjustable page margins, columns (2–6), independent column width ratios, and gutters.
+- **10 Newspaper Page Templates**: Front Page, Editorial Page, Standard News, Photo News, Breaking News, Political News, Special Feature, Advertisement, District News, and Back Page — plus an editable 4-page starter newspaper project.
+- **Visual Page Editor**: Drag-and-drop frames, 8-point corner/edge resizing, millimeter rulers, margin/column guides, alignment snap guides, lock/unlock, layer ordering, copy/paste/duplicate, Undo/Redo, zoom, and inline Marathi editing.
+- **Devanagari Typography & Linked Flow**: `Noto Serif Devanagari`, `Noto Sans Devanagari`, `Hind`, and `Mukta` with per-role typography controls and multi-frame article overflow linking across pages.
+- **Image Upload & Crop**: Device photo upload, interactive crop/pan/zoom modal, fit/fill modes, captions, effective print DPI readout, and IndexedDB asset persistence.
+- **IndexedDB AutoSave & JSON Backup**: Automatic local project persistence, multi-project management (create, open, rename, duplicate, delete), and full JSON backup export/restore.
+- **Multi-Page PDF & Prepress Export**: Client-side 150/300 DPI PDF export with Bleed (`0/3/5 mm`), vector Crop Marks, and Registration Marks, plus optional server-side Ghostscript CMYK/PDF-X conversion (`server.ts`).
 
-## Run locally
-Open `index.html` in a modern browser. For best Devanagari typography, use an internet connection so Google Fonts can load.
+## Run Locally
+```bash
+npm install
+npm run dev
+```
+Open `http://localhost:3000`.
 
-## GitHub Pages
-The site is deployed using **GitHub Actions**. In repository Settings → Pages, set Source to **GitHub Actions**. A push to the `main` branch triggers a fresh deployment.
-
-## Roadmap
-1. Multi-page issue manager and page thumbnails
-2. True drag-and-drop positioning and resize handles
-3. Rich text controls, columns and typography panel
-4. Image crop/position and reusable ad library
-5. Print-ready PDF pipeline with bleed, margins, embedded fonts and CMYK workflow
-6. User accounts, cloud projects and subscription backend
-
-## Important
-This is an early MVP, not yet a press-certified prepress tool. Browser print-to-PDF does not guarantee 300 DPI, CMYK, bleed or font embedding.
+## Build & GitHub Pages Deployment
+```bash
+npm run build
+```
+The production static bundle is built to `dist/` with relative paths (`base: './'`) and automatically deployed via `.github/workflows/pages.yml` on push to `main`.

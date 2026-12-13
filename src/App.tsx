@@ -7,7 +7,10 @@ import type {
   Orientation,
   PageSizeId,
 } from './types/newspaper';
-import { createSampleFourPageProject } from './data/sampleProject';
+import {
+  createSampleEightPageProject,
+  upgradeSampleProjectToEightPages,
+} from './data/sampleProject';
 import { getTemplateById, scalePageToDimensions } from './data/templates';
 import {
   exportProjectBundle,
@@ -31,7 +34,7 @@ import { PdfExportModal } from './components/PdfExportModal';
 const MAX_HISTORY = 40;
 
 export function App() {
-  const [project, setProject] = useState<NewspaperProject>(() => createSampleFourPageProject());
+  const [project, setProject] = useState<NewspaperProject>(() => createSampleEightPageProject());
   const [summaries, setSummaries] = useState<ProjectSummary[]>([]);
   const [activePageId, setActivePageId] = useState<string>('');
   const [selectedElementId, setSelectedElementId] = useState<string | null>(null);
@@ -80,7 +83,7 @@ export function App() {
     setSummaries(list);
   }, []);
 
-  // Load saved active project or seed sample 4-page project on startup
+  // Load saved active project or seed sample 8-page project on startup
   useEffect(() => {
     let mounted = true;
     (async () => {
@@ -94,19 +97,30 @@ export function App() {
         if (!loaded && list.length > 0) {
           loaded = await storage.getProject(list[0].id);
         }
+        let upgradedNotice = false;
         if (!loaded) {
-          loaded = createSampleFourPageProject();
+          loaded = createSampleEightPageProject();
           await storage.saveProject(loaded);
           await storage.setActiveProjectId(loaded.id);
+        } else {
+          const { upgraded, didUpgrade } = upgradeSampleProjectToEightPages(loaded);
+          if (didUpgrade) {
+            loaded = upgraded;
+            upgradedNotice = true;
+            await storage.saveProject(loaded);
+          }
         }
         if (!mounted) return;
         setProject(loaded);
         setActivePageId(loaded.pages[0]?.id || '');
         setSummaries(await storage.listProjects());
         setSaveStatusText('✓ IndexedDB मधून लोड झाले');
+        if (upgradedNotice) {
+          showToast('संदर्भ स्वरूपाची ४ नवीन पाने जोडली (एकूण ८ पाने).');
+        }
       } catch (err) {
         console.error('Failed to initialize IndexedDB:', err);
-        const fallback = createSampleFourPageProject();
+        const fallback = createSampleEightPageProject();
         if (mounted) {
           setProject(fallback);
           setActivePageId(fallback.pages[0]?.id || '');
@@ -119,7 +133,7 @@ export function App() {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [showToast]);
 
   // Debounced Local AutoSave to IndexedDB
   useEffect(() => {
@@ -901,6 +915,11 @@ export function App() {
       ...p,
       pageNumber: i + 1,
       name: p.name.replace(/^पान \d+/, `पान ${i + 1}`),
+      elements: p.elements.map((el) =>
+        el.type === 'running-header' && el.runningHeader
+          ? { ...el, runningHeader: { ...el.runningHeader, pageNumberText: String(i + 1) } }
+          : el
+      ),
     }));
     applyProjectChange((prev) => ({ ...prev, pages: renumbered }));
     setActivePageId(cloned.id);
@@ -914,7 +933,16 @@ export function App() {
       onConfirm: () => {
         const filtered = project.pages
           .filter((p) => p.id !== pageId)
-          .map((p, i) => ({ ...p, pageNumber: i + 1 }));
+          .map((p, i) => ({
+            ...p,
+            pageNumber: i + 1,
+            name: p.name.replace(/^पान \d+/, `पान ${i + 1}`),
+            elements: p.elements.map((el) =>
+              el.type === 'running-header' && el.runningHeader
+                ? { ...el, runningHeader: { ...el.runningHeader, pageNumberText: String(i + 1) } }
+                : el
+            ),
+          }));
         applyProjectChange((prev) => ({ ...prev, pages: filtered }));
         if (activePageId === pageId) {
           setActivePageId(filtered[0]?.id || '');
@@ -1207,9 +1235,14 @@ export function App() {
           onOpenProject={async (id) => {
             const loaded = await storage.getProject(id);
             if (!loaded) return;
-            await storage.setActiveProjectId(loaded.id);
-            setProject(loaded);
-            setActivePageId(loaded.pages[0]?.id || '');
+            const { upgraded, didUpgrade } = upgradeSampleProjectToEightPages(loaded);
+            if (didUpgrade) {
+              await storage.saveProject(upgraded);
+              await refreshSummaries();
+            }
+            await storage.setActiveProjectId(upgraded.id);
+            setProject(upgraded);
+            setActivePageId(upgraded.pages[0]?.id || '');
             setSelectedElementId(null);
             setPast([]);
             setFuture([]);
@@ -1255,7 +1288,7 @@ export function App() {
                       await storage.setActiveProjectId(next.id);
                     }
                   } else {
-                    const fresh = createSampleFourPageProject();
+                    const fresh = createSampleEightPageProject();
                     await storage.saveProject(fresh);
                     await storage.setActiveProjectId(fresh.id);
                     setProject(fresh);
@@ -1293,7 +1326,7 @@ export function App() {
             }
           }}
           onResetToSample={async () => {
-            const sample = createSampleFourPageProject();
+            const sample = createSampleEightPageProject();
             await storage.saveProject(sample);
             await storage.setActiveProjectId(sample.id);
             setProject(sample);
@@ -1301,7 +1334,7 @@ export function App() {
             setSelectedElementId(null);
             await refreshSummaries();
             setProjectModalTab(null);
-            showToast('४-पानांचा नमुना अंक उघडला.');
+            showToast('८-पानांचा पूर्ण संदर्भ अंक उघडला.');
           }}
         />
       )}

@@ -263,7 +263,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
         {tab === 'templates' && (
           <div className="flex flex-col gap-3">
             <p className="text-[11px] text-slate-500 leading-relaxed">
-              १० व्यावसायिक मराठी वृत्तपत्र टेम्पलेट्स. नवीन पान जोडा किंवा सध्याच्या पानावर लागू करा.
+              {NEWSPAPER_TEMPLATES.length} व्यावसायिक मराठी वृत्तपत्र टेम्पलेट्स. नवीन पान जोडा किंवा सध्याच्या पानावर लागू करा.
             </p>
             {NEWSPAPER_TEMPLATES.map((tpl) => (
               <div

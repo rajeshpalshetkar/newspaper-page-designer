@@ -143,7 +143,7 @@ export const ProjectManagerModal: React.FC<ProjectManagerModalProps> = ({
                   onClick={onResetToSample}
                   className="px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-xs font-semibold"
                 >
-                  ४-पानांचा नमुना अंक उघडा
+                  ८-पानांचा पूर्ण संदर्भ अंक उघडा
                 </button>
               </div>
 

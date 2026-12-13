@@ -27,7 +27,7 @@ export const TemplateGalleryModal: React.FC<TemplateGalleryModalProps> = ({
                   : 'सध्याच्या पानाचा टेम्पलेट बदला (Switch Page Template)'}
               </h2>
               <p className="text-xs text-slate-500">
-                १० व्यावसायिक मराठी वृत्तपत्र पृष्ठ मांडण्या — प्रत्येक पान नंतर पूर्णपणे संपादनयोग्य आहे.
+                {NEWSPAPER_TEMPLATES.length} व्यावसायिक मराठी वृत्तपत्र पृष्ठ मांडण्या — प्रत्येक पान नंतर पूर्णपणे संपादनयोग्य आहे.
               </p>
             </div>
           </div>

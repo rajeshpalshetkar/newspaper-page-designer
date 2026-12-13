@@ -166,6 +166,76 @@ export const TemplatePreviewThumb: React.FC<{ kind: PageTemplateDefinition['prev
           <rect x="6" y="148" width="108" height="16" fill="#111111" />
         </>
       )}
+
+      {kind === 'crime' && (
+        <>
+          <circle cx="10" cy="10" r="3.5" fill="#111" />
+          <rect x="16" y="7" width="40" height="6" fill="#111" />
+          <line x1="6" y1="16" x2="114" y2="16" stroke="#111" strokeWidth="0.8" />
+          <rect x="6" y="19" width="108" height="10" fill="#1e293b" />
+          <rect x="6" y="32" width="24" height="48" fill="#f1f5f9" />
+          <rect x="32" y="32" width="56" height="30" fill="#94a3b8" />
+          <rect x="32" y="64" width="56" height="16" fill="#f1f5f9" />
+          <rect x="90" y="32" width="24" height="48" fill="#f1f5f9" />
+          <line x1="6" y1="83" x2="114" y2="83" stroke="#111" strokeWidth="0.8" />
+          <rect x="6" y="86" width="52" height="10" fill="#931A64" />
+          <rect x="6" y="98" width="52" height="38" fill="#f1f5f9" />
+          <rect x="62" y="86" width="52" height="10" fill="#C7192D" />
+          <rect x="62" y="98" width="52" height="38" fill="#f1f5f9" />
+          <rect x="6" y="139" width="108" height="25" fill="#f8fafc" stroke="#1e293b" strokeWidth="0.8" />
+        </>
+      )}
+
+      {kind === 'civic' && (
+        <>
+          <circle cx="10" cy="10" r="3.5" fill="#111" />
+          <rect x="16" y="7" width="40" height="6" fill="#111" />
+          <line x1="6" y1="16" x2="114" y2="16" stroke="#111" strokeWidth="0.8" />
+          <rect x="6" y="19" width="108" height="12" fill="#D41724" opacity="0.88" />
+          <rect x="6" y="34" width="25" height="22" fill="#94a3b8" />
+          <rect x="33.5" y="34" width="25" height="22" fill="#cbd5e1" />
+          <rect x="61" y="34" width="25" height="22" fill="#94a3b8" />
+          <rect x="88.5" y="34" width="25.5" height="22" fill="#cbd5e1" />
+          <rect x="6" y="59" width="25" height="58" fill="#f1f5f9" />
+          <rect x="33.5" y="59" width="52.5" height="14" fill="#282A7E" />
+          <rect x="33.5" y="75" width="52.5" height="42" fill="#f1f5f9" />
+          <rect x="88.5" y="59" width="25.5" height="58" fill="#f1f5f9" />
+          <line x1="6" y1="120" x2="114" y2="120" stroke="#111" strokeWidth="0.8" />
+          <rect x="6" y="123" width="52" height="41" fill="#f1f5f9" />
+          <rect x="62" y="123" width="52" height="41" fill="#f8fafc" stroke="#cbd5e1" />
+        </>
+      )}
+
+      {kind === 'sports' && (
+        <>
+          <circle cx="10" cy="10" r="3.5" fill="#111" />
+          <rect x="16" y="7" width="40" height="6" fill="#111" />
+          <line x1="6" y1="16" x2="114" y2="16" stroke="#111" strokeWidth="0.8" />
+          <rect x="6" y="19" width="108" height="7" fill="#282A7E" />
+          <rect x="6" y="29" width="76" height="10" fill="#1e293b" />
+          <rect x="6" y="41" width="76" height="36" fill="#94a3b8" />
+          <rect x="6" y="80" width="76" height="34" fill="#f1f5f9" />
+          <rect x="85" y="29" width="29" height="85" fill="#eff6ff" stroke="#282A7E" strokeWidth="0.9" />
+          <line x1="6" y1="118" x2="114" y2="118" stroke="#111" strokeWidth="0.8" />
+          <rect x="6" y="122" width="52" height="42" fill="#f1f5f9" />
+          <rect x="62" y="122" width="52" height="42" fill="#f1f5f9" />
+        </>
+      )}
+
+      {kind === 'business' && (
+        <>
+          <circle cx="10" cy="10" r="3.5" fill="#111" />
+          <rect x="16" y="7" width="40" height="6" fill="#111" />
+          <line x1="6" y1="16" x2="114" y2="16" stroke="#111" strokeWidth="0.8" />
+          <rect x="6" y="19" width="108" height="7" fill="#7D247B" />
+          <rect x="6" y="29" width="78" height="46" fill="#f1f5f9" />
+          <rect x="87" y="29" width="27" height="46" fill="#fffbeb" stroke="#b45309" strokeWidth="0.9" />
+          <line x1="6" y1="78" x2="114" y2="78" stroke="#111" strokeWidth="0.8" />
+          <rect x="6" y="82" width="108" height="40" fill="#f1f5f9" />
+          <rect x="6" y="126" width="52" height="38" fill="#f0fdf4" stroke="#15803d" strokeWidth="0.9" />
+          <rect x="62" y="126" width="52" height="38" fill="#eff6ff" stroke="#1d4ed8" strokeWidth="0.9" />
+        </>
+      )}
     </svg>
   );
 };

@@ -239,7 +239,11 @@ export interface PageTemplateDefinition {
     | 'feature'
     | 'ad'
     | 'district'
-    | 'back';
+    | 'back'
+    | 'crime'
+    | 'civic'
+    | 'sports'
+    | 'business';
   buildPage: (
     pageNumber: number,
     meta: {
