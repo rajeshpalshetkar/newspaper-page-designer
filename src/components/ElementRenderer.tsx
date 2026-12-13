@@ -1,0 +1,666 @@
+import React, { useState } from 'react';
+import type { NewspaperElement, TextStyle } from '../types/newspaper';
+import type { ArticleFlowResult } from '../utils/textFlow';
+import { MM_TO_PX, PT_TO_PX } from '../utils/dimensions';
+
+interface ElementRendererProps {
+  element: NewspaperElement;
+  flowResult?: ArticleFlowResult;
+  isInteractive?: boolean;
+  isEditing?: boolean;
+  onStartEdit?: () => void;
+  onEndEdit?: () => void;
+  onChangeElement?: (updated: NewspaperElement) => void;
+}
+
+function textStyleToCss(style: TextStyle): React.CSSProperties {
+  return {
+    fontFamily: `"${style.fontFamily}", "Noto Sans Devanagari", sans-serif`,
+    fontSize: `${style.fontSizePt * PT_TO_PX}px`,
+    fontWeight: style.fontWeight,
+    lineHeight: style.lineHeight,
+    textAlign: style.align,
+    color: style.color,
+  };
+}
+
+export const ElementRenderer: React.FC<ElementRendererProps> = ({
+  element,
+  flowResult,
+  isInteractive = false,
+  isEditing = false,
+  onStartEdit,
+  onEndEdit,
+  onChangeElement,
+}) => {
+  const [imgError, setImgError] = useState(false);
+
+  const containerStyle: React.CSSProperties = {
+    width: '100%',
+    height: '100%',
+    padding: `${element.paddingMm * MM_TO_PX}px`,
+    backgroundColor: element.backgroundColor === 'transparent' ? 'transparent' : element.backgroundColor,
+    borderWidth: element.borderStyle === 'none' ? 0 : `${element.borderWidth}px`,
+    borderStyle: element.borderStyle === 'none' ? 'none' : element.borderStyle,
+    borderColor: element.borderColor,
+    borderRadius: `${element.borderRadiusMm * MM_TO_PX}px`,
+    overflow: 'hidden',
+    position: 'relative',
+  };
+
+  if (element.type === 'masthead' && element.masthead) {
+    const m = element.masthead;
+    return (
+      <div style={containerStyle} className="flex flex-col justify-between select-none">
+        <div className="flex items-center justify-between text-[9.5px] font-bold text-neutral-900 leading-tight">
+          {isEditing && onChangeElement ? (
+            <input
+              type="text"
+              value={m.tagline}
+              onChange={(e) =>
+                onChangeElement({ ...element, masthead: { ...m, tagline: e.target.value } })
+              }
+              className="bg-amber-50 border border-amber-400 px-1 rounded text-[9.5px] font-bold w-1/2"
+            />
+          ) : (
+            <span className="font-dev-sans">{m.tagline}</span>
+          )}
+          {isEditing && onChangeElement ? (
+            <input
+              type="text"
+              value={m.email}
+              onChange={(e) =>
+                onChangeElement({ ...element, masthead: { ...m, email: e.target.value } })
+              }
+              className="bg-amber-50 border border-amber-400 px-1 rounded text-[9.5px] text-right w-1/3"
+            />
+          ) : (
+            <span>{m.email}</span>
+          )}
+        </div>
+
+        <div className="my-0.5 text-center">
+          {isEditing && onChangeElement ? (
+            <input
+              type="text"
+              value={m.title}
+              onChange={(e) =>
+                onChangeElement({ ...element, masthead: { ...m, title: e.target.value } })
+              }
+              style={textStyleToCss(m.titleStyle)}
+              className="w-full bg-amber-50 border border-amber-400 rounded text-center outline-none"
+            />
+          ) : (
+            <div style={textStyleToCss(m.titleStyle)} className="tracking-tight">
+              {m.title}
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center justify-between text-[11px] font-bold text-neutral-900 mb-1">
+          {isEditing && onChangeElement ? (
+            <>
+              <input
+                type="text"
+                value={m.editorText}
+                onChange={(e) =>
+                  onChangeElement({ ...element, masthead: { ...m, editorText: e.target.value } })
+                }
+                className="bg-amber-50 border border-amber-400 px-1 rounded w-1/2"
+              />
+              <input
+                type="text"
+                value={m.rniText}
+                onChange={(e) =>
+                  onChangeElement({ ...element, masthead: { ...m, rniText: e.target.value } })
+                }
+                className="bg-amber-50 border border-amber-400 px-1 rounded text-right w-1/3"
+              />
+            </>
+          ) : (
+            <>
+              <span className="font-dev-sans">{m.editorText}</span>
+              <span className="font-bold tracking-wide">{m.rniText}</span>
+            </>
+          )}
+        </div>
+
+        <div
+          style={{
+            backgroundColor: m.barBackgroundColor,
+            color: m.barTextColor,
+            ...textStyleToCss(m.metaStyle),
+          }}
+          className="flex items-center justify-between px-3 py-1.5 rounded-[1px]"
+        >
+          {m.metaItems.map((item, idx) => (
+            <React.Fragment key={idx}>
+              {idx > 0 && (
+                <span
+                  aria-hidden="true"
+                  className="inline-block w-2 h-2 rounded-full bg-white shrink-0"
+                />
+              )}
+              {isEditing && onChangeElement ? (
+                <input
+                  type="text"
+                  value={item}
+                  onChange={(e) => {
+                    const next = [...m.metaItems];
+                    next[idx] = e.target.value;
+                    onChangeElement({ ...element, masthead: { ...m, metaItems: next } });
+                  }}
+                  className="bg-neutral-800 text-white border border-amber-400 px-1 rounded text-[10px] w-24 text-center"
+                />
+              ) : (
+                <span className="whitespace-nowrap">{item}</span>
+              )}
+            </React.Fragment>
+          ))}
+        </div>
+
+        {isEditing && onEndEdit && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onEndEdit();
+            }}
+            className="editor-only absolute top-1 right-1 bg-amber-500 text-slate-950 text-[10px] font-bold px-2 py-0.5 rounded shadow"
+          >
+            पूर्ण (Done)
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  if (element.type === 'running-header' && element.runningHeader) {
+    const rh = element.runningHeader;
+    return (
+      <div
+        style={{
+          ...containerStyle,
+          borderBottom: rh.showBottomRule ? '1.5px solid #111111' : 'none',
+        }}
+        className="flex items-center justify-between pb-1"
+      >
+        <div className="flex items-center gap-2">
+          <div className="w-7 h-7 rounded-full bg-neutral-900 text-white flex items-center justify-center font-bold text-sm tabular-nums shrink-0">
+            {isEditing && onChangeElement ? (
+              <input
+                type="text"
+                value={rh.pageNumberText}
+                onChange={(e) =>
+                  onChangeElement({
+                    ...element,
+                    runningHeader: { ...rh, pageNumberText: e.target.value },
+                  })
+                }
+                className="w-5 bg-transparent text-center text-white outline-none"
+              />
+            ) : (
+              rh.pageNumberText
+            )}
+          </div>
+          <div className="bg-neutral-900 text-white px-3 py-1 font-dev-serif font-extrabold text-[15px] tracking-tight leading-none">
+            {isEditing && onChangeElement ? (
+              <input
+                type="text"
+                value={rh.paperTitle}
+                onChange={(e) =>
+                  onChangeElement({
+                    ...element,
+                    runningHeader: { ...rh, paperTitle: e.target.value },
+                  })
+                }
+                className="bg-neutral-800 text-white px-1 outline-none w-48"
+              />
+            ) : (
+              rh.paperTitle
+            )}
+          </div>
+        </div>
+        <div style={textStyleToCss(rh.style)} className="text-right">
+          {isEditing && onChangeElement ? (
+            <input
+              type="text"
+              value={rh.dateText}
+              onChange={(e) =>
+                onChangeElement({
+                  ...element,
+                  runningHeader: { ...rh, dateText: e.target.value },
+                })
+              }
+              className="bg-amber-50 border border-amber-400 px-1 rounded text-right"
+            />
+          ) : (
+            rh.dateText
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (element.type === 'headline' && element.headline) {
+    const h = element.headline;
+    const isBanner =
+      h.variant === 'purple-banner' ||
+      h.variant === 'blue-banner' ||
+      h.variant === 'crimson-box' ||
+      h.variant === 'editorial-banner';
+
+    return (
+      <div
+        style={containerStyle}
+        className={`flex flex-col ${isBanner ? 'justify-center' : 'justify-start'}`}
+        onDoubleClick={() => isInteractive && onStartEdit?.()}
+      >
+        {isEditing && onChangeElement ? (
+          <div className="flex flex-col gap-1 h-full">
+            <textarea
+              autoFocus
+              value={h.text}
+              onChange={(e) =>
+                onChangeElement({ ...element, headline: { ...h, text: e.target.value } })
+              }
+              onBlur={() => onEndEdit?.()}
+              style={{
+                ...textStyleToCss(h.style),
+                backgroundColor: isBanner ? 'rgba(0,0,0,0.2)' : '#fffbeb',
+              }}
+              className="w-full flex-1 resize-none border border-amber-400 rounded p-1 outline-none"
+            />
+          </div>
+        ) : (
+          <>
+            <div style={textStyleToCss(h.style)} className="w-full break-words">
+              {h.text}
+            </div>
+            {h.subtext && h.subtextStyle && (
+              <div
+                style={textStyleToCss(h.subtextStyle)}
+                className="w-full mt-1 text-center break-words"
+              >
+                {h.subtext}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    );
+  }
+
+  if (element.type === 'article' && element.article) {
+    const a = element.article;
+    const displayBody = flowResult ? flowResult.visibleText : a.body;
+    const hasOverflow = flowResult ? flowResult.hasOverflow && !a.linkedToId : false;
+
+    const inset = a.insetImage;
+    const insetWidthPx = inset ? ((element.width - element.paddingMm * 2) * MM_TO_PX * inset.widthPct) / 100 : 0;
+    const insetHeightPx = inset ? inset.heightMm * MM_TO_PX : 0;
+
+    return (
+      <div
+        style={containerStyle}
+        className="flex flex-col"
+        onDoubleClick={() => isInteractive && onStartEdit?.()}
+      >
+        {a.continuationInLabel && (
+          <div className="text-[10px] font-bold italic text-neutral-700 mb-0.5 font-dev-sans">
+            {a.continuationInLabel}
+          </div>
+        )}
+
+        {isEditing && onChangeElement ? (
+          <div className="flex flex-col gap-1.5 h-full bg-amber-50/95 p-1 rounded border border-amber-400 z-20">
+            <input
+              type="text"
+              placeholder="शीर्षक (Headline)"
+              value={a.headline}
+              onChange={(e) =>
+                onChangeElement({ ...element, article: { ...a, headline: e.target.value } })
+              }
+              className="w-full bg-white border border-slate-300 rounded px-1.5 py-0.5 text-xs font-bold font-dev-serif"
+            />
+            <input
+              type="text"
+              placeholder="प्रतिनिधी / ठिकाण (Byline)"
+              value={a.byline || ''}
+              onChange={(e) =>
+                onChangeElement({ ...element, article: { ...a, byline: e.target.value } })
+              }
+              className="w-full bg-white border border-slate-300 rounded px-1.5 py-0.5 text-[11px] font-dev-sans"
+            />
+            <textarea
+              autoFocus
+              value={a.body}
+              onChange={(e) =>
+                onChangeElement({ ...element, article: { ...a, body: e.target.value } })
+              }
+              className="w-full flex-1 bg-white border border-slate-300 rounded p-1.5 text-xs font-dev-serif resize-none outline-none leading-relaxed"
+            />
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onEndEdit?.();
+                }}
+                className="bg-slate-900 text-white text-[10px] font-semibold px-2.5 py-1 rounded"
+              >
+                संपादन पूर्ण (Done)
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            {a.headline && (
+              <div style={textStyleToCss(a.headlineStyle)} className="mb-1 break-words">
+                {a.headline}
+              </div>
+            )}
+            {a.subheadline && (
+              <div style={textStyleToCss(a.subheadlineStyle)} className="mb-1 break-words">
+                {a.subheadline}
+              </div>
+            )}
+            {inset && inset.position === 'top-full' && (
+              <div className="w-full mb-1.5 shrink-0">
+                <img
+                  src={inset.src}
+                  alt={inset.caption || 'बातमी छायाचित्र'}
+                  referrerPolicy="no-referrer"
+                  style={{ height: `${insetHeightPx}px`, objectFit: inset.fit }}
+                  className="w-full block bg-slate-100"
+                />
+                {inset.caption && (
+                  <div className="text-[9.5px] font-bold text-center text-neutral-700 mt-0.5 font-dev-sans">
+                    {inset.caption}
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div
+              className="newspaper-columns flex-1 min-h-0"
+              style={{
+                columnCount: a.columns,
+                columnGap: `${a.columnGapMm * MM_TO_PX}px`,
+                columnRule: a.columnRule ? `1px solid ${a.columnRuleColor}` : 'none',
+                ...textStyleToCss(a.bodyStyle),
+              }}
+            >
+              {inset && inset.position !== 'top-full' && (
+                <div
+                  style={{
+                    float: inset.position === 'top-right' ? 'right' : 'left',
+                    width: `${insetWidthPx}px`,
+                    marginRight: inset.position === 'top-right' ? 0 : '6px',
+                    marginLeft: inset.position === 'top-right' ? '6px' : 0,
+                    marginBottom: '4px',
+                    breakInside: 'avoid',
+                  }}
+                >
+                  <img
+                    src={inset.src}
+                    alt={inset.caption || 'बातमी फोटो'}
+                    referrerPolicy="no-referrer"
+                    style={{ height: `${insetHeightPx}px`, objectFit: inset.fit }}
+                    className="w-full block bg-slate-100 border border-neutral-200"
+                  />
+                  {inset.caption && (
+                    <div className="text-[9px] font-bold text-center text-neutral-800 mt-0.5 font-dev-sans leading-tight">
+                      {inset.caption}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {a.byline && (
+                <span style={textStyleToCss(a.bylineStyle)} className="mr-1 font-bold">
+                  {a.byline}{' '}
+                </span>
+              )}
+              <span className="whitespace-pre-wrap">{displayBody}</span>
+            </div>
+
+            {a.linkedToId && a.continuationOutLabel && (
+              <div className="text-right text-[10px] font-bold italic text-neutral-800 mt-0.5 font-dev-sans shrink-0">
+                {a.continuationOutLabel}
+              </div>
+            )}
+
+            {hasOverflow && (
+              <div
+                title="मजकूर चौकटपेक्षा मोठा आहे — Properties मधून दुसऱ्या चौकटीला जोडा"
+                className="editor-only absolute bottom-1 right-1 bg-amber-600 text-white text-[9px] font-bold px-1.5 py-0.5 rounded shadow pointer-events-none"
+              >
+                + Overflow
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    );
+  }
+
+  if (element.type === 'image' && element.image) {
+    const im = element.image;
+    const captionH = im.showCaption ? 18 : 0;
+    const box = im.crop.cropBox;
+
+    return (
+      <div style={containerStyle} className="flex flex-col">
+        <div
+          className="relative w-full overflow-hidden bg-slate-100 flex-1 min-h-0"
+          style={{ height: `calc(100% - ${captionH}px)` }}
+        >
+          {!imgError && im.src ? (
+            <img
+              src={im.src}
+              alt={im.alt}
+              referrerPolicy="no-referrer"
+              onError={() => setImgError(true)}
+              style={{
+                width: '100%',
+                height: '100%',
+                objectFit: im.fit,
+                objectPosition: `${im.crop.xPct}% ${im.crop.yPct}%`,
+                transform: `scale(${im.crop.zoom})`,
+                transformOrigin: `${im.crop.xPct}% ${im.crop.yPct}%`,
+                clipPath: box
+                  ? `inset(${box.y * 100}% ${(1 - box.x - box.width) * 100}% ${(1 - box.y - box.height) * 100}% ${box.x * 100}%)`
+                  : undefined,
+              }}
+              className="block select-none"
+              draggable={false}
+            />
+          ) : (
+            <div className="w-full h-full flex flex-col items-center justify-center text-slate-500 text-xs bg-slate-100 border border-dashed border-slate-300 p-2 text-center">
+              <span>छायाचित्र उपलब्ध नाही</span>
+            </div>
+          )}
+        </div>
+        {im.showCaption && (
+          <div
+            style={textStyleToCss(im.captionStyle)}
+            className="pt-0.5 truncate shrink-0"
+            onDoubleClick={() => isInteractive && onStartEdit?.()}
+          >
+            {isEditing && onChangeElement ? (
+              <input
+                type="text"
+                autoFocus
+                value={im.caption}
+                onChange={(e) =>
+                  onChangeElement({ ...element, image: { ...im, caption: e.target.value } })
+                }
+                onBlur={() => onEndEdit?.()}
+                className="w-full bg-amber-50 border border-amber-400 px-1 text-center text-[10px]"
+              />
+            ) : (
+              im.caption
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (element.type === 'ad' && element.ad) {
+    const ad = element.ad;
+    return (
+      <div
+        style={containerStyle}
+        className="flex flex-col items-center justify-between text-center"
+        onDoubleClick={() => isInteractive && onStartEdit?.()}
+      >
+        {isEditing && onChangeElement ? (
+          <div className="flex flex-col gap-1.5 w-full h-full bg-white p-1.5 rounded border border-amber-400">
+            <input
+              type="text"
+              value={ad.kicker}
+              onChange={(e) =>
+                onChangeElement({ ...element, ad: { ...ad, kicker: e.target.value } })
+              }
+              className="border border-slate-300 rounded px-1 py-0.5 text-[11px] text-center"
+            />
+            <input
+              type="text"
+              value={ad.title}
+              onChange={(e) =>
+                onChangeElement({ ...element, ad: { ...ad, title: e.target.value } })
+              }
+              className="border border-slate-300 rounded px-1 py-0.5 text-sm font-bold text-center"
+            />
+            <textarea
+              value={ad.body}
+              onChange={(e) =>
+                onChangeElement({ ...element, ad: { ...ad, body: e.target.value } })
+              }
+              className="border border-slate-300 rounded px-1 py-0.5 text-xs flex-1 resize-none text-center"
+            />
+            <input
+              type="text"
+              value={ad.contact}
+              onChange={(e) =>
+                onChangeElement({ ...element, ad: { ...ad, contact: e.target.value } })
+              }
+              className="border border-slate-300 rounded px-1 py-0.5 text-[11px] text-center"
+            />
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onEndEdit?.();
+              }}
+              className="bg-slate-900 text-white text-[10px] py-1 rounded font-semibold"
+            >
+              पूर्ण
+            </button>
+          </div>
+        ) : (
+          <>
+            <div
+              style={{ color: ad.accentColor }}
+              className="text-[11px] font-bold tracking-wide font-dev-sans"
+            >
+              {ad.kicker}
+            </div>
+            <div style={textStyleToCss(ad.titleStyle)} className="my-1 px-1">
+              {ad.title}
+            </div>
+            <div style={textStyleToCss(ad.bodyStyle)} className="px-2">
+              {ad.body}
+            </div>
+            <div
+              style={{ borderTopColor: ad.accentColor, color: ad.accentColor }}
+              className="w-full border-t pt-1.5 mt-1 text-[10px] font-bold font-dev-sans"
+            >
+              {ad.contact}
+            </div>
+          </>
+        )}
+      </div>
+    );
+  }
+
+  if (element.type === 'imprint' && element.imprint) {
+    const imp = element.imprint;
+    return (
+      <div
+        style={containerStyle}
+        className="flex flex-col justify-center items-center text-center"
+        onDoubleClick={() => isInteractive && onStartEdit?.()}
+      >
+        {isEditing && onChangeElement ? (
+          <div className="w-full h-full flex flex-col gap-1">
+            <textarea
+              autoFocus
+              value={imp.text}
+              onChange={(e) =>
+                onChangeElement({ ...element, imprint: { ...imp, text: e.target.value } })
+              }
+              className="w-full flex-1 bg-neutral-900 text-white border border-amber-400 p-1 text-[10px] resize-none"
+            />
+            <div className="flex gap-1">
+              <input
+                type="text"
+                value={imp.emailLine}
+                onChange={(e) =>
+                  onChangeElement({ ...element, imprint: { ...imp, emailLine: e.target.value } })
+                }
+                className="flex-1 bg-neutral-900 text-white border border-amber-400 px-1 text-[10px]"
+              />
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onEndEdit?.();
+                }}
+                className="bg-amber-500 text-slate-950 text-[10px] font-bold px-2 rounded"
+              >
+                पूर्ण
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div style={textStyleToCss(imp.style)} className="leading-relaxed">
+              {imp.text}
+            </div>
+            <div style={textStyleToCss(imp.style)} className="mt-1 font-bold">
+              {imp.emailLine}
+            </div>
+          </>
+        )}
+      </div>
+    );
+  }
+
+  if (element.type === 'divider' && element.divider) {
+    const d = element.divider;
+    return (
+      <div className="w-full h-full flex items-center justify-center">
+        {d.orientation === 'horizontal' ? (
+          <div
+            style={{
+              width: '100%',
+              borderTop: `${d.thicknessPt}pt ${d.lineStyle} ${d.color}`,
+            }}
+          />
+        ) : (
+          <div
+            style={{
+              height: '100%',
+              borderLeft: `${d.thicknessPt}pt ${d.lineStyle} ${d.color}`,
+            }}
+          />
+        )}
+      </div>
+    );
+  }
+
+  return <div style={containerStyle} />;
+};

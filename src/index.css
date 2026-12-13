@@ -1,0 +1,72 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+
+  * {
+    box-sizing: border-box;
+  }
+
+  body {
+    margin: 0;
+    font-family: "Plus Jakarta Sans", "Noto Sans Devanagari", system-ui, -apple-system, sans-serif;
+    background-color: #eceef2;
+    color: #161920;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.font-dev-serif {
+  font-family: "Noto Serif Devanagari", Georgia, serif;
+}
+
+.font-dev-sans {
+  font-family: "Noto Sans Devanagari", sans-serif;
+}
+
+.font-dev-hind {
+  font-family: "Hind", "Noto Sans Devanagari", sans-serif;
+}
+
+.font-dev-mukta {
+  font-family: "Mukta", "Noto Sans Devanagari", sans-serif;
+}
+
+.font-ui-mono {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+/* Custom slim studio scrollbars */
+.studio-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.studio-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.studio-scroll::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, 0.28);
+  border-radius: 4px;
+}
+.studio-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.48);
+}
+
+/* Newspaper column rule rendering helper */
+.newspaper-columns {
+  column-fill: auto;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+/* Clean outline suppression during offscreen export */
+.export-stage .editor-only {
+  display: none !important;
+}
