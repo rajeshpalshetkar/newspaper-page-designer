@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { NewspaperElement, TextStyle } from '../types/newspaper';
 import type { ArticleFlowResult } from '../utils/textFlow';
 import { MM_TO_PX, PT_TO_PX } from '../utils/dimensions';
+import { getDefaultImageForLabel } from '../utils/samplePhotos';
 
 interface ElementRendererProps {
   element: NewspaperElement;
@@ -34,6 +35,18 @@ export const ElementRenderer: React.FC<ElementRendererProps> = ({
   onChangeElement,
 }) => {
   const [imgError, setImgError] = useState(false);
+  const [insetImgError, setInsetImgError] = useState(false);
+
+  const imageUrl = element.image?.src;
+  const insetUrl = element.article?.insetImage?.src;
+
+  useEffect(() => {
+    setImgError(false);
+  }, [imageUrl]);
+
+  useEffect(() => {
+    setInsetImgError(false);
+  }, [insetUrl]);
 
   const containerStyle: React.CSSProperties = {
     width: '100%',
@@ -293,10 +306,16 @@ export const ElementRenderer: React.FC<ElementRendererProps> = ({
 
   if (element.type === 'article' && element.article) {
     const a = element.article;
-    const displayBody = flowResult ? flowResult.visibleText : a.body;
+    const isLinkedChain = Boolean(a.linkedToId || a.continuedFromId);
+    const displayBody = isLinkedChain && flowResult ? flowResult.visibleText : a.body;
     const hasOverflow = flowResult ? flowResult.hasOverflow && !a.linkedToId : false;
 
     const inset = a.insetImage;
+    const insetSrc = inset
+      ? !insetImgError && inset.src
+        ? inset.src
+        : getDefaultImageForLabel(inset.caption || element.label || a.headline)
+      : '';
     const insetWidthPx = inset ? ((element.width - element.paddingMm * 2) * MM_TO_PX * inset.widthPct) / 100 : 0;
     const insetHeightPx = inset ? inset.heightMm * MM_TO_PX : 0;
 
@@ -368,9 +387,10 @@ export const ElementRenderer: React.FC<ElementRendererProps> = ({
             {inset && inset.position === 'top-full' && (
               <div className="w-full mb-1.5 shrink-0">
                 <img
-                  src={inset.src}
+                  src={insetSrc}
                   alt={inset.caption || 'बातमी छायाचित्र'}
                   referrerPolicy="no-referrer"
+                  onError={() => setInsetImgError(true)}
                   style={{ height: `${insetHeightPx}px`, objectFit: inset.fit }}
                   className="w-full block bg-slate-100"
                 />
@@ -388,6 +408,7 @@ export const ElementRenderer: React.FC<ElementRendererProps> = ({
                 columnCount: a.columns,
                 columnGap: `${a.columnGapMm * MM_TO_PX}px`,
                 columnRule: a.columnRule ? `1px solid ${a.columnRuleColor}` : 'none',
+                columnFill: isLinkedChain || hasOverflow ? 'auto' : 'balance',
                 ...textStyleToCss(a.bodyStyle),
               }}
             >
@@ -403,9 +424,10 @@ export const ElementRenderer: React.FC<ElementRendererProps> = ({
                   }}
                 >
                   <img
-                    src={inset.src}
+                    src={insetSrc}
                     alt={inset.caption || 'बातमी फोटो'}
                     referrerPolicy="no-referrer"
+                    onError={() => setInsetImgError(true)}
                     style={{ height: `${insetHeightPx}px`, objectFit: inset.fit }}
                     className="w-full block bg-slate-100 border border-neutral-200"
                   />
@@ -449,6 +471,10 @@ export const ElementRenderer: React.FC<ElementRendererProps> = ({
     const im = element.image;
     const captionH = im.showCaption ? 18 : 0;
     const box = im.crop.cropBox;
+    const resolvedSrc =
+      !imgError && im.src
+        ? im.src
+        : getDefaultImageForLabel(element.label || im.alt || im.caption);
 
     return (
       <div style={containerStyle} className="flex flex-col">
@@ -456,31 +482,27 @@ export const ElementRenderer: React.FC<ElementRendererProps> = ({
           className="relative w-full overflow-hidden bg-slate-100 flex-1 min-h-0"
           style={{ height: `calc(100% - ${captionH}px)` }}
         >
-          {!imgError && im.src ? (
-            <img
-              src={im.src}
-              alt={im.alt}
-              referrerPolicy="no-referrer"
-              onError={() => setImgError(true)}
-              style={{
-                width: '100%',
-                height: '100%',
-                objectFit: im.fit,
-                objectPosition: `${im.crop.xPct}% ${im.crop.yPct}%`,
-                transform: `scale(${im.crop.zoom})`,
-                transformOrigin: `${im.crop.xPct}% ${im.crop.yPct}%`,
-                clipPath: box
-                  ? `inset(${box.y * 100}% ${(1 - box.x - box.width) * 100}% ${(1 - box.y - box.height) * 100}% ${box.x * 100}%)`
-                  : undefined,
-              }}
-              className="block select-none"
-              draggable={false}
-            />
-          ) : (
-            <div className="w-full h-full flex flex-col items-center justify-center text-slate-500 text-xs bg-slate-100 border border-dashed border-slate-300 p-2 text-center">
-              <span>छायाचित्र उपलब्ध नाही</span>
-            </div>
-          )}
+          <img
+            src={resolvedSrc}
+            alt={im.alt || 'वृत्तपत्र नमुना छायाचित्र'}
+            referrerPolicy="no-referrer"
+            onError={() => {
+              if (!imgError) setImgError(true);
+            }}
+            style={{
+              width: '100%',
+              height: '100%',
+              objectFit: im.fit,
+              objectPosition: `${im.crop.xPct}% ${im.crop.yPct}%`,
+              transform: `scale(${im.crop.zoom})`,
+              transformOrigin: `${im.crop.xPct}% ${im.crop.yPct}%`,
+              clipPath: box
+                ? `inset(${box.y * 100}% ${(1 - box.x - box.width) * 100}% ${(1 - box.y - box.height) * 100}% ${box.x * 100}%)`
+                : undefined,
+            }}
+            className="block select-none"
+            draggable={false}
+          />
         </div>
         {im.showCaption && (
           <div

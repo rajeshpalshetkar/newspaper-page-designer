@@ -172,3 +172,29 @@ export const SAMPLE_PHOTOS = {
     </svg>
   `),
 };
+
+export const DEFAULT_NEWSPAPER_IMAGE = SAMPLE_PHOTOS.civicMeeting;
+
+export function getDefaultImageForLabel(hint = ''): string {
+  const text = hint.toLowerCase();
+  if (text.includes('पोलीस') || text.includes('तपास') || text.includes('कारवाई') || text.includes('ब्रेकिंग') || text.includes('crime')) {
+    return SAMPLE_PHOTOS.policeAction;
+  }
+  if (text.includes('खाडी') || text.includes('गस्त') || text.includes('पर्यावरण') || text.includes('coastal')) {
+    return SAMPLE_PHOTOS.coastalAction;
+  }
+  if (text.includes('व्यक्ति') || text.includes('प्रवक्ते') || text.includes('निवड') || text.includes('leader')) {
+    return SAMPLE_PHOTOS.portraitLeader;
+  }
+  if (text.includes('परिसर') || text.includes('प्रभाग') || text.includes('पाहणी') || text.includes('जागा')) {
+    return SAMPLE_PHOTOS.streetSite1;
+  }
+  if (text.includes('बाजार') || text.includes('गोदाम') || text.includes('कृषी') || text.includes('व्यापार')) {
+    return SAMPLE_PHOTOS.inspectionWarehouse;
+  }
+  if (text.includes('क्रीडा') || text.includes('आढावा') || text.includes('प्रकल्प')) {
+    return SAMPLE_PHOTOS.reviewMeetingLarge;
+  }
+  return DEFAULT_NEWSPAPER_IMAGE;
+}
+

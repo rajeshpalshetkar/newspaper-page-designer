@@ -7,7 +7,8 @@ import type {
   TextStyle,
 } from '../types/newspaper';
 import { createId, getPageDimensionsMm } from '../utils/dimensions';
-import { SAMPLE_PHOTOS } from '../utils/samplePhotos';
+import { SAMPLE_PHOTOS, getDefaultImageForLabel } from '../utils/samplePhotos';
+import { computeArticleTextFlow } from '../utils/textFlow';
 
 const S = {
   serifHeadline: (fontSizePt: number, color = '#111111', align: TextStyle['align'] = 'center'): TextStyle => ({
@@ -60,13 +61,119 @@ const S = {
   }),
 };
 
-const MARATHI_FILLER_SHORT =
+export const MARATHI_FILLER_SHORT =
   'स्थानिक प्रशासनाने नागरिकांसाठी महत्त्वाच्या सेवा सुरळीत सुरू ठेवण्याबाबत आढावा बैठक घेतली. यावेळी संबंधित विभागाचे अधिकारी, लोकप्रतिनिधी आणि नागरिक उपस्थित होते. विविध विकासकामांना गती देण्यासाठी वेळापत्रक निश्चित करण्यात आले असून, कामे वेळेत पूर्ण करण्याचे निर्देश देण्यात आले आहेत.';
 
-const MARATHI_FILLER_LONG =
+export const MARATHI_FILLER_LONG =
   'संबंधित विभागाने दिलेल्या माहितीनुसार, गेल्या काही आठवड्यांपासून प्रलंबित असलेल्या नागरी सुविधांच्या कामांचा सविस्तर आढावा या बैठकीत घेण्यात आला. रस्ते, पाणीपुरवठा, स्वच्छता आणि सार्वजनिक सुरक्षेच्या दृष्टीने तातडीने उपाययोजना राबविण्याचे ठरविण्यात आले आहे.\n' +
   'नागरिकांनी केलेल्या तक्रारींचे निवारण निर्धारित मुदतीत व्हावे, यासाठी स्वतंत्र समन्वय अधिकारी नेमण्यात आला आहे. प्रत्यक्ष पाहणीदरम्यान काही ठिकाणी अतिक्रमण व तांत्रिक अडचणी निदर्शनास आल्याने त्या दूर करण्यासाठी विशेष पथक तैनात करण्यात आले आहे. पुढील आठवड्यात पुन्हा आढावा घेऊन प्रगती अहवाल सादर केला जाणार असल्याचे प्रशासनाकडून स्पष्ट करण्यात आले.\n' +
   'स्थानिक पातळीवरील सामाजिक संघटना आणि नागरिक प्रतिनिधींनी या निर्णयाचे स्वागत केले असून, कामाचा दर्जा टिकवून ठेवण्याची अपेक्षा व्यक्त केली आहे.';
+
+const MARATHI_NEWS_PARAGRAPHS: string[] = [
+  'संबंधित विभागाने दिलेल्या माहितीनुसार, गेल्या काही आठवड्यांपासून प्रलंबित असलेल्या नागरी सुविधांच्या कामांचा सविस्तर आढावा या उच्चस्तरीय बैठकीत घेण्यात आला. रस्ते दुरुस्ती, नियमित पाणीपुरवठा, स्वच्छता मोहीम आणि सार्वजनिक सुरक्षेच्या दृष्टीने तातडीने प्रभावी उपाययोजना राबविण्याचे ठरविण्यात आले आहे.',
+  'नागरिकांनी केलेल्या तक्रारींचे निवारण निर्धारित मुदतीत व्हावे, यासाठी प्रत्येक प्रभागात स्वतंत्र समन्वय अधिकारी नेमण्यात आला आहे. प्रत्यक्ष पाहणीदरम्यान काही ठिकाणी अतिक्रमण व तांत्रिक अडचणी निदर्शनास आल्याने त्या दूर करण्यासाठी विशेष पथक तैनात करण्यात आले आहे.',
+  'स्थानिक पातळीवरील सामाजिक संघटना, व्यापारी मंडळे आणि नागरिक प्रतिनिधींनी प्रशासनाच्या या निर्णयाचे स्वागत केले असून, कामाचा दर्जा व पारदर्शकता टिकवून ठेवण्याची अपेक्षा व्यक्त केली आहे. प्रत्येक कामाचा साप्ताहिक प्रगती अहवाल ऑनलाइन प्रसिद्ध करण्याची मागणीही करण्यात आली.',
+  'तपासणी पथकाने संबंधित स्थळांना भेट देऊन कागदपत्रे, परवाने आणि सुरक्षा मानकांची सखोल पडताळणी केली. ज्या ठिकाणी नियमभंग आढळून आला, तेथे तत्काळ कारणे दाखवा नोटीस बजावून पुढील कायदेशीर कारवाईची प्रक्रिया सुरू करण्यात आली असल्याचे वरिष्ठ अधिकाऱ्यांनी सांगितले.',
+  'शहर आणि उपनगर परिसरातील वाहतूक कोंडी सोडविण्यासाठी प्रमुख चौकांमध्ये सिग्नल यंत्रणा अद्ययावत करणे, पर्यायी मार्ग खुले ठेवणे आणि अनधिकृत पार्किंगवर नियंत्रण आणणे या बाबींना प्राधान्य देण्यात आले आहे. सकाळी व सायंकाळी गर्दीच्या वेळेत विशेष वाहतूक पोलीस तैनात राहणार आहेत.',
+  'आरोग्य व स्वच्छता विभागाच्या वतीने विविध वसाहतींमध्ये तपासणी शिबिरे, औषध फवारणी आणि कचरा वर्गीकरण जनजागृती उपक्रम राबविण्यात येत आहेत. शाळा, रुग्णालये आणि बाजारपेठांच्या परिसरात स्वच्छतेची विशेष दक्षता घेण्याचे आदेश देण्यात आले आहेत.',
+  'पायाभूत सुविधा प्रकल्पांच्या कामात दिरंगाई होऊ नये म्हणून तांत्रिक अभियंत्यांची संयुक्त समिती गठीत करण्यात आली आहे. साहित्य गुणवत्ता तपासणी अहवाल सादर केल्यानंतरच देयके मंजूर केली जातील, अशी स्पष्ट भूमिका विभागाने जाहीर केली आहे.',
+  'जिल्हा व तालुका पातळीवर शेतकरी, लघुउद्योजक आणि युवा घटकांसाठी विविध कल्याणकारी योजनांची माहिती एकाच छताखाली उपलब्ध करून देण्यासाठी विशेष मार्गदर्शन केंद्र सुरू करण्यात आले आहे. पात्र लाभार्थ्यांनी आवश्यक कागदपत्रांसह नोंदणी करण्याचे आवाहन करण्यात आले आहे.',
+  'रात्रीच्या गस्तीदरम्यान कायदा व सुव्यवस्था अबाधित ठेवण्यासाठी प्रमुख महामार्ग, खाडी किनारा आणि औद्योगिक पट्ट्यांमध्ये अतिरिक्त पथके कार्यरत करण्यात आली आहेत. संशयास्पद हालचाली आढळल्यास नागरिकांनी तात्काळ नियंत्रण कक्षाशी संपर्क साधावा, असे आवाहन करण्यात आले आहे.',
+  'शिक्षण व क्रीडा क्षेत्रातील सुविधांना बळकटी देण्यासाठी वर्गखोल्यांची दुरुस्ती, ग्रंथालय विस्तार आणि मैदानी क्रीडा संकुलांचे नूतनीकरण हाती घेण्यात आले आहे. स्थानिक विद्यार्थ्यांना राज्य व राष्ट्रीय स्तरावर संधी मिळावी म्हणून प्रशिक्षक नेमले जाणार आहेत.',
+  'बाजारपेठेतील दर स्थिर ठेवणे, शेतमाल साठवणूक क्षमता वाढविणे आणि ग्राहकांची फसवणूक रोखणे यासाठी वजनमापे व पुरवठा विभागाकडून नियमित तपासणी मोहीम राबविण्यात येत आहे. सर्व विक्रेत्यांनी दरपत्रक दर्शनी भागात लावणे बंधनकारक करण्यात आले आहे.',
+  'पुढील पंधरवड्यात पुन्हा संयुक्त आढावा बैठक घेऊन प्रत्येक विभागाच्या कामाचे मूल्यमापन केले जाईल. निर्धारित वेळेत उत्कृष्ट काम करणाऱ्या पथकांचा गौरव करण्यात येईल, तर हलगर्जीपणा करणाऱ्यांवर जबाबदारी निश्चित केली जाईल, असे स्पष्ट करण्यात आले आहे.',
+];
+
+export function buildMarathiPool(seedOffset = 0, paragraphCount = 16): string {
+  const out: string[] = [];
+  const total = MARATHI_NEWS_PARAGRAPHS.length;
+  for (let i = 0; i < paragraphCount; i++) {
+    out.push(MARATHI_NEWS_PARAGRAPHS[(seedOffset + i) % total]);
+  }
+  return out.join('\n');
+}
+
+export function fillArticleElementToBox(
+  el: NewspaperElement,
+  seedOffset = 0
+): NewspaperElement {
+  if (el.type !== 'article' || !el.article) return el;
+
+  const insetImage = el.article.insetImage
+    ? {
+        ...el.article.insetImage,
+        src:
+          el.article.insetImage.src ||
+          getDefaultImageForLabel(el.article.insetImage.caption || el.label || el.article.headline),
+      }
+    : undefined;
+
+  const workingEl: NewspaperElement = {
+    ...el,
+    article: {
+      ...el.article,
+      insetImage,
+    },
+  };
+
+  // Preserve custom user prose if it wasn't one of our starter template fillers
+  const rawBody = el.article.body.trim();
+  const isStarterFiller =
+    rawBody.startsWith('स्थानिक प्रशासनाने नागरिकांसाठी') ||
+    rawBody.startsWith('संबंधित विभागाने दिलेल्या माहितीनुसार');
+
+  if (rawBody.length > 0 && !isStarterFiller) {
+    return workingEl;
+  }
+
+  const pool = buildMarathiPool(seedOffset, 22);
+  const flow = computeArticleTextFlow(workingEl, pool);
+  let fitted = flow.visibleText.trim();
+
+  if (flow.hasOverflow && fitted.length > 60) {
+    const lastDanda = fitted.lastIndexOf('।');
+    if (lastDanda > fitted.length - 140 && lastDanda > 40) {
+      fitted = fitted.slice(0, lastDanda + 1);
+    }
+  }
+
+  return {
+    ...workingEl,
+    article: {
+      ...workingEl.article!,
+      body: fitted || MARATHI_FILLER_LONG,
+    },
+  };
+}
+
+function finalizeTemplatePage(
+  base: NewspaperPage,
+  meta: { pageSize: PageSizeId; orientation: Orientation }
+): NewspaperPage {
+  const elements = base.elements.map((el, idx) => {
+    if (el.type === 'article') {
+      return fillArticleElementToBox(el, base.pageNumber * 3 + idx);
+    }
+    if (el.type === 'image' && el.image && !el.image.src) {
+      return {
+        ...el,
+        image: {
+          ...el.image,
+          src: getDefaultImageForLabel(el.label || el.image.alt || el.image.caption),
+        },
+      };
+    }
+    return el;
+  });
+
+  return scalePageToDimensions(
+    { ...base, elements },
+    'a3',
+    'portrait',
+    meta.pageSize,
+    meta.orientation
+  );
+}
 
 function baseStyle(overrides: Partial<NewspaperElement> = {}): Omit<
   NewspaperElement,
@@ -564,7 +671,7 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
       };
       // Remove duplicate standalone left image since insetImage handles wrapping cleanly
       base.elements = base.elements.filter((el) => el.label !== 'डाव्या बातमीचा फोटो');
-      return scalePageToDimensions(base, 'a3', 'portrait', meta.pageSize, meta.orientation);
+      return finalizeTemplatePage(base, meta);
     },
   },
 
@@ -753,7 +860,7 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
           },
         ],
       };
-      return scalePageToDimensions(base, 'a3', 'portrait', meta.pageSize, meta.orientation);
+      return finalizeTemplatePage(base, meta);
     },
   },
 
@@ -980,7 +1087,7 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
           },
         ],
       };
-      return scalePageToDimensions(base, 'a3', 'portrait', meta.pageSize, meta.orientation);
+      return finalizeTemplatePage(base, meta);
     },
   },
 
@@ -1133,7 +1240,7 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
           },
         ],
       };
-      return scalePageToDimensions(base, 'a3', 'portrait', meta.pageSize, meta.orientation);
+      return finalizeTemplatePage(base, meta);
     },
   },
 
@@ -1284,7 +1391,7 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
           },
         ],
       };
-      return scalePageToDimensions(base, 'a3', 'portrait', meta.pageSize, meta.orientation);
+      return finalizeTemplatePage(base, meta);
     },
   },
 
@@ -1431,7 +1538,7 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
           },
         ],
       };
-      return scalePageToDimensions(base, 'a3', 'portrait', meta.pageSize, meta.orientation);
+      return finalizeTemplatePage(base, meta);
     },
   },
 
@@ -1545,7 +1652,7 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
           },
         ],
       };
-      return scalePageToDimensions(base, 'a3', 'portrait', meta.pageSize, meta.orientation);
+      return finalizeTemplatePage(base, meta);
     },
   },
 
@@ -1690,7 +1797,7 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
           },
         ],
       };
-      return scalePageToDimensions(base, 'a3', 'portrait', meta.pageSize, meta.orientation);
+      return finalizeTemplatePage(base, meta);
     },
   },
 
@@ -1856,6 +1963,14 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
               subheadlineStyle: S.subheadline(),
               bylineStyle: S.byline(),
               bodyStyle: S.body(8.5),
+              insetImage: {
+                src: SAMPLE_PHOTOS.streetSite1,
+                caption: 'नालेसफाई पाहणी',
+                position: 'top-left',
+                widthPct: 48,
+                heightMm: 46,
+                fit: 'cover',
+              },
             },
           },
           makeDivider(11, 286, 275, 0.7, 'horizontal', 1, '#334155'),
@@ -1884,7 +1999,7 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
           },
         ],
       };
-      return scalePageToDimensions(base, 'a3', 'portrait', meta.pageSize, meta.orientation);
+      return finalizeTemplatePage(base, meta);
     },
   },
 
@@ -2135,7 +2250,7 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
           },
         ],
       };
-      return scalePageToDimensions(base, 'a3', 'portrait', meta.pageSize, meta.orientation);
+      return finalizeTemplatePage(base, meta);
     },
   },
 
@@ -2392,7 +2507,7 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
           },
         ],
       };
-      return scalePageToDimensions(base, 'a3', 'portrait', meta.pageSize, meta.orientation);
+      return finalizeTemplatePage(base, meta);
     },
   },
 
@@ -2657,7 +2772,7 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
           },
         ],
       };
-      return scalePageToDimensions(base, 'a3', 'portrait', meta.pageSize, meta.orientation);
+      return finalizeTemplatePage(base, meta);
     },
   },
 
@@ -2810,6 +2925,14 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
               subheadlineStyle: S.subheadline(),
               bylineStyle: S.byline(),
               bodyStyle: S.body(8.4),
+              insetImage: {
+                src: SAMPLE_PHOTOS.coastalAction,
+                caption: 'मैदानी स्पर्धा सराव',
+                position: 'top-left',
+                widthPct: 50,
+                heightMm: 48,
+                fit: 'cover',
+              },
             },
           },
           makeDivider(148.5, 264, 0.6, 145, 'vertical', 0.8, '#333333'),
@@ -2838,7 +2961,7 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
           },
         ],
       };
-      return scalePageToDimensions(base, 'a3', 'portrait', meta.pageSize, meta.orientation);
+      return finalizeTemplatePage(base, meta);
     },
   },
 
@@ -2903,6 +3026,14 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
               subheadlineStyle: S.subheadline(),
               bylineStyle: S.byline(),
               bodyStyle: S.body(8.5),
+              insetImage: {
+                src: SAMPLE_PHOTOS.inspectionWarehouse,
+                caption: 'साठवणूक व बाजार केंद्र',
+                position: 'top-left',
+                widthPct: 35,
+                heightMm: 52,
+                fit: 'cover',
+              },
             },
           },
           {
@@ -3010,7 +3141,7 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
           },
         ],
       };
-      return scalePageToDimensions(base, 'a3', 'portrait', meta.pageSize, meta.orientation);
+      return finalizeTemplatePage(base, meta);
     },
   },
 ];

@@ -25,6 +25,7 @@ import type {
 } from '../types/newspaper';
 import type { ArticleFlowResult } from '../utils/textFlow';
 import { calculateEffectiveDpi, getPageDimensionsMm, roundMm } from '../utils/dimensions';
+import { getDefaultImageForLabel } from '../utils/samplePhotos';
 
 interface RightSidebarProps {
   page: NewspaperPage;
@@ -628,6 +629,27 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                     <span>Crop & Pan</span>
                   </button>
                 </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateElement(
+                      {
+                        ...selectedElement,
+                        image: {
+                          ...selectedElement.image!,
+                          src: getDefaultImageForLabel(
+                            selectedElement.label || selectedElement.image!.caption
+                          ),
+                          crop: { xPct: 50, yPct: 50, zoom: 1 },
+                        },
+                      },
+                      true
+                    )
+                  }
+                  className="w-full py-1 px-2 rounded border border-slate-200 hover:bg-slate-50 text-[11px] font-semibold text-slate-700"
+                >
+                  डीफॉल्ट संपादकीय फोटो वापरा
+                </button>
 
                 <div className="grid grid-cols-2 gap-2">
                   <label className="block">

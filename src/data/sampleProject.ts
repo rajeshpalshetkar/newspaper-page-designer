@@ -1,5 +1,12 @@
-import type { NewspaperPage, NewspaperProject } from '../types/newspaper';
-import { NEWSPAPER_TEMPLATES, getTemplateById } from './templates';
+import type { NewspaperElement, NewspaperPage, NewspaperProject } from '../types/newspaper';
+import {
+  NEWSPAPER_TEMPLATES,
+  buildMarathiPool,
+  fillArticleElementToBox,
+  getTemplateById,
+} from './templates';
+import { getDefaultImageForLabel } from '../utils/samplePhotos';
+import { computeArticleTextFlow } from '../utils/textFlow';
 
 export const SAMPLE_PROJECT_META = {
   newspaperTitle: 'महाराष्ट्र गुन्हे समाचार',
@@ -30,6 +37,68 @@ function renumberPage(page: NewspaperPage, pageNumber: number): NewspaperPage {
           }
         : el
     ),
+  };
+}
+
+function isStarterFillerText(text: string | undefined): boolean {
+  const t = (text || '').trim();
+  return (
+    t.length === 0 ||
+    t.startsWith('स्थानिक प्रशासनाने नागरिकांसाठी') ||
+    t.startsWith('संबंधित विभागाने दिलेल्या माहितीनुसार')
+  );
+}
+
+function fillLinkedStoryPair(
+  sourceEl: NewspaperElement,
+  targetEl: NewspaperElement,
+  force = false
+): void {
+  if (!sourceEl.article || !targetEl.article) return;
+
+  sourceEl.article.linkedToId = targetEl.id;
+  sourceEl.article.continuationOutLabel = 'पान २ वर';
+  targetEl.article.continuedFromId = sourceEl.id;
+  targetEl.article.continuationInLabel = 'पान १ वरून';
+
+  const sourceFlow = computeArticleTextFlow(sourceEl);
+  if (!force && !isStarterFillerText(sourceEl.article.body) && sourceFlow.hasOverflow) {
+    return;
+  }
+
+  const pool = buildMarathiPool(5, 28);
+  const flow1 = computeArticleTextFlow(sourceEl, pool);
+  const flow2 = computeArticleTextFlow(targetEl, flow1.overflowText);
+
+  let secondSlice = flow2.visibleText.trim();
+  if (flow2.hasOverflow && secondSlice.length > 60) {
+    const lastDanda = secondSlice.lastIndexOf('।');
+    if (lastDanda > secondSlice.length - 140 && lastDanda > 40) {
+      secondSlice = secondSlice.slice(0, lastDanda + 1);
+    }
+  }
+
+  sourceEl.article.body = [flow1.visibleText.trim(), secondSlice].filter(Boolean).join('\n');
+}
+
+function fillPageElementsContent(page: NewspaperPage): NewspaperPage {
+  return {
+    ...page,
+    elements: page.elements.map((el, idx) => {
+      if (el.type === 'article') {
+        return fillArticleElementToBox(el, page.pageNumber * 3 + idx);
+      }
+      if (el.type === 'image' && el.image && !el.image.src) {
+        return {
+          ...el,
+          image: {
+            ...el.image,
+            src: getDefaultImageForLabel(el.label || el.image.alt || el.image.caption),
+          },
+        };
+      }
+      return el;
+    }),
   };
 }
 
@@ -71,14 +140,11 @@ export function createSampleEightPageProject(): NewspaperProject {
     ),
   };
 
-  // Link Page 1 right-top story overflow to Page 2 continuation frame as a live demo of linked text flow
+  // Link Page 1 right-top story overflow to Page 2 continuation frame and size body to fill both boxes
   const p1RightStory = pages[0].elements.find((e) => e.label === 'उजवी मुख्य बातमी (३ स्तंभ)');
   const p2Continuation = pages[1].elements.find((e) => e.label === 'पुढील बातमी १ (पान १ वरून)');
-  if (p1RightStory?.article && p2Continuation?.article) {
-    p1RightStory.article.linkedToId = p2Continuation.id;
-    p1RightStory.article.continuationOutLabel = 'पान २ वर';
-    p2Continuation.article.continuedFromId = p1RightStory.id;
-    p2Continuation.article.continuationInLabel = 'पान १ वरून';
+  if (p1RightStory && p2Continuation) {
+    fillLinkedStoryPair(p1RightStory, p2Continuation, true);
   }
 
   return {
@@ -95,7 +161,7 @@ export function createSampleEightPageProject(): NewspaperProject {
     pages,
     createdAt: now,
     updatedAt: now,
-    schemaVersion: 2,
+    schemaVersion: 3,
   };
 }
 
@@ -106,11 +172,7 @@ export function createSampleFourPageProject(): NewspaperProject {
 export function upgradeSampleProjectToEightPages(
   project: NewspaperProject
 ): { upgraded: NewspaperProject; didUpgrade: boolean } {
-  if (
-    project.id !== 'sample-maharashtra-weekly-v1' ||
-    project.schemaVersion >= 2 ||
-    project.pages.length !== 4
-  ) {
+  if (project.id !== 'sample-maharashtra-weekly-v1' || project.schemaVersion >= 3) {
     return { upgraded: project, didUpgrade: false };
   }
 
@@ -125,35 +187,52 @@ export function upgradeSampleProjectToEightPages(
     orientation: project.orientation,
   };
 
-  const page1 = {
-    ...project.pages[0],
-    elements: project.pages[0].elements.map((el) =>
-      el.type === 'masthead' && el.masthead
-        ? {
-            ...el,
-            masthead: {
-              ...el.masthead,
-              metaItems: el.masthead.metaItems.map((item) =>
-                item === 'पृष्ठ - ४' ? 'पृष्ठ - ८' : item
-              ),
-            },
-          }
-        : el
-    ),
-  };
+  let pages = project.pages;
 
-  const innerTemplates = [
-    'civic-inspection',
-    'political-news',
-    'crime-investigation',
-    'district-news',
-  ];
+  if (pages.length === 4) {
+    const page1 = {
+      ...pages[0],
+      elements: pages[0].elements.map((el) =>
+        el.type === 'masthead' && el.masthead
+          ? {
+              ...el,
+              masthead: {
+                ...el.masthead,
+                metaItems: el.masthead.metaItems.map((item) =>
+                  item === 'पृष्ठ - ४' ? 'पृष्ठ - ८' : item
+                ),
+              },
+            }
+          : el
+      ),
+    };
 
-  const addedInnerPages = innerTemplates.map((tplId, offset) =>
-    getTemplateById(tplId).buildPage(4 + offset, meta)
-  );
+    const innerTemplates = [
+      'civic-inspection',
+      'political-news',
+      'crime-investigation',
+      'district-news',
+    ];
 
-  const movedBackPage = renumberPage(project.pages[3], 8);
+    const addedInnerPages = innerTemplates.map((tplId, offset) =>
+      getTemplateById(tplId).buildPage(4 + offset, meta)
+    );
+
+    const movedBackPage = renumberPage(pages[3], 8);
+    pages = [page1, pages[1], pages[2], ...addedInnerPages, movedBackPage];
+  }
+
+  // Upgrade short starter filler text across all pages to fill frames completely without wiping custom user edits
+  pages = pages.map((pg) => fillPageElementsContent(pg));
+
+  // Ensure Page 1 -> Page 2 linked story fills both frames cleanly
+  if (pages.length >= 2) {
+    const p1Right = pages[0].elements.find((e) => e.label === 'उजवी मुख्य बातमी (३ स्तंभ)');
+    const p2Cont = pages[1].elements.find((e) => e.label === 'पुढील बातमी १ (पान १ वरून)');
+    if (p1Right && p2Cont) {
+      fillLinkedStoryPair(p1Right, p2Cont);
+    }
+  }
 
   const upgraded: NewspaperProject = {
     ...project,
@@ -161,9 +240,9 @@ export function upgradeSampleProjectToEightPages(
       project.name === 'महाराष्ट्र गुन्हे समाचार · नमुना अंक (४ पाने)'
         ? 'महाराष्ट्र गुन्हे समाचार · संपूर्ण अंक (८ पाने)'
         : project.name,
-    pages: [page1, project.pages[1], project.pages[2], ...addedInnerPages, movedBackPage],
+    pages,
     updatedAt: new Date().toISOString(),
-    schemaVersion: 2,
+    schemaVersion: 3,
   };
 
   return { upgraded, didUpgrade: true };

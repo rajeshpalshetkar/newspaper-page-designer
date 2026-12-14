@@ -37,14 +37,14 @@ export function computeArticleTextFlow(
   if (article.headline) {
     const hlSizePx = article.headlineStyle.fontSizePt * PT_TO_PX;
     const hlLinePx = hlSizePx * article.headlineStyle.lineHeight;
-    const charsPerLine = Math.max(8, Math.floor(frameWidthPx / (hlSizePx * 0.56)));
+    const charsPerLine = Math.max(8, Math.floor(frameWidthPx / (hlSizePx * 0.5)));
     const lines = Math.max(1, Math.ceil(article.headline.length / charsPerLine));
     headerUsedPx += lines * hlLinePx + 6;
   }
   if (article.subheadline) {
     const shSizePx = article.subheadlineStyle.fontSizePt * PT_TO_PX;
     const shLinePx = shSizePx * article.subheadlineStyle.lineHeight;
-    const charsPerLine = Math.max(10, Math.floor(frameWidthPx / (shSizePx * 0.56)));
+    const charsPerLine = Math.max(10, Math.floor(frameWidthPx / (shSizePx * 0.5)));
     const lines = Math.max(1, Math.ceil(article.subheadline.length / charsPerLine));
     headerUsedPx += lines * shLinePx + 6;
   }
@@ -67,15 +67,15 @@ export function computeArticleTextFlow(
   const linesPerCol = Math.max(1, Math.floor(bodyHeightPx / lineHeightPx));
   const totalLines = linesPerCol * cols;
 
-  // Measure average Devanagari glyph width (~0.56em for Noto Serif/Sans Devanagari)
-  const charsPerLine = Math.max(8, Math.floor(colWidthPx / (fontSizePx * 0.54)));
+  // Measure average Devanagari UTF-16 code unit width (~0.46em accounting for matras/virama)
+  const charsPerLine = Math.max(8, Math.floor(colWidthPx / (fontSizePx * 0.46)));
 
   // Subtract inset image space if top-left / top-right / center
   let insetLinesLost = 0;
   if (article.insetImage && article.insetImage.position !== 'top-full') {
     const imgW = (frameWidthPx * article.insetImage.widthPct) / 100;
     const imgH = article.insetImage.heightMm * MM_TO_PX + (article.insetImage.caption ? 16 : 4);
-    const colsOccupied = Math.max(1, Math.ceil(imgW / colWidthPx));
+    const colsOccupied = Math.max(1, Math.min(cols, Math.round(imgW / colWidthPx)));
     const linesLostPerCol = Math.ceil(imgH / lineHeightPx);
     insetLinesLost = Math.min(totalLines - 2, colsOccupied * linesLostPerCol);
   }
