@@ -7,6 +7,7 @@ import {
   Loader2,
   Printer,
   Sparkles,
+  Wrench,
   X,
 } from 'lucide-react';
 import type {
@@ -18,8 +19,14 @@ import type {
   PrepressExportOptions,
 } from '../types/newspaper';
 import type { ArticleFlowResult } from '../utils/textFlow';
-import { validateProjectLayout } from '../services/layoutValidator';
-import { balanceAndFillProjectPages } from '../services/layoutComposer';
+import {
+  formatIssueKindLabel,
+  validateProjectLayout,
+} from '../services/layoutValidator';
+import {
+  autoFixProjectLayout,
+  balanceAndFillProjectPages,
+} from '../services/layoutComposer';
 import { readNewsDrafts } from './NewsManagerModal';
 import {
   checkPrepressServerStatus,
@@ -31,7 +38,10 @@ import {
 interface PdfExportModalProps {
   project: NewspaperProject;
   flowMap: Map<string, ArticleFlowResult>;
-  renderPageElement: (page: NewspaperPage) => Promise<HTMLElement>;
+  renderPageElement: (
+    page: NewspaperPage,
+    layerMode?: 'all' | 'text-only'
+  ) => Promise<HTMLElement>;
   onApplyBalancedProject?: (updated: NewspaperProject) => void;
   onOpenNewsManager?: () => void;
   onClose: () => void;
@@ -57,7 +67,6 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = ({
   const [printSlug, setPrintSlug] = useState(true);
   const [includeHeaderFooterNumbers, setIncludeHeaderFooterNumbers] = useState(false);
   const [colorMode, setColorMode] = useState<'rgb' | 'cmyk-server'>('rgb');
-  const [pdfxMode, setPdfxMode] = useState(false);
 
   const [serverStatus, setServerStatus] = useState<PrepressServerStatus>({
     available: false,
@@ -93,7 +102,6 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = ({
       setPrintSlug(false);
       setIncludeHeaderFooterNumbers(true);
       setColorMode('rgb');
-      setPdfxMode(false);
     }
   };
 
@@ -112,10 +120,28 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = ({
     [activeScopePageReports]
   );
 
+  const actionableIssues = useMemo(
+    () => scopeIssues.filter((i) => i.severity !== 'info'),
+    [scopeIssues]
+  );
+
+  const placeholderSlotCount = useMemo(
+    () => scopeIssues.filter((i) => i.kind === 'missing-image').length,
+    [scopeIssues]
+  );
+
   const handleSmartBalance = () => {
     const drafts = readNewsDrafts();
     const res = balanceAndFillProjectPages(project, drafts, flowMap);
     if (res.placedCount > 0 || res.fixedImagesCount > 0) {
+      onApplyBalancedProject?.(res.project);
+    }
+    setBalanceNotice(res.summaryMessage);
+  };
+
+  const handleAutoFix = () => {
+    const res = autoFixProjectLayout(project);
+    if (res.fixesApplied > 0) {
       onApplyBalancedProject?.(res.project);
     }
     setBalanceNotice(res.summaryMessage);
@@ -156,7 +182,7 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = ({
         printSlug,
         includeHeaderFooterNumbers,
         colorMode,
-        pdfxMode,
+        pdfxMode: false,
       };
       const result = await exportNewspaperToPdf(
         project,
@@ -179,7 +205,7 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = ({
           ? `${result.filename} (${sizeMb} MB · Ghostscript CMYK Prepress) डाउनलोड झाले!`
           : `${result.filename} (${sizeMb} MB · ${
               exportMode === 'digital' ? 'Digital Proof' : 'Print-Ready'
-            } ${dpi} DPI) डाउनलोड झाले!`
+            } ${dpi} DPI · Hybrid Vector+Text) डाउनलोड झाले!`
       );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'PDF Export अयशस्वी झाले.');
@@ -199,7 +225,7 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = ({
                 व्यावसायिक PDF एक्सपोर्ट व गुणवत्ता तपासणी (Newspaper PDF Studio)
               </h2>
               <p className="text-xs text-slate-500">
-                Print-Ready (300 DPI + Bleed + Marks) किंवा Digital PDF (ऑप्टिमाइझ्ड फाइल आकार)
+                Hybrid Vector + Clipped Photo + Lossless Text PDF (Print-Ready 300 DPI किंवा Digital 150 DPI)
               </p>
             </div>
           </div>
@@ -214,7 +240,7 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = ({
         </div>
 
         <div className="p-6 overflow-y-auto studio-scroll space-y-5">
-          {/* Pre-Export Layout Validation & Smart Balancing */}
+          {/* Pre-Export Layout Validation & Quick Auto-Fix */}
           <section
             className={`rounded-xl border p-4 space-y-3 ${
               layoutReport.totalCritical > 0
@@ -236,25 +262,36 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = ({
                   </h3>
                 </div>
                 <p className="text-[11px] text-slate-600 mt-0.5">
-                  सरासरी पान व्याप्ती: <strong>{layoutReport.averageCoveragePct}%</strong> · सज्ज पाने:{' '}
+                  सरासरी पान व्याप्ती: <strong>{layoutReport.averageCoveragePct}%</strong> (लक्ष्य ८५–९५%) · सज्ज पाने:{' '}
                   <strong>
                     {layoutReport.readyPages}/{layoutReport.totalPages}
                   </strong>{' '}
                   · गंभीर त्रुटी: <strong>{layoutReport.totalCritical}</strong> · सूचना:{' '}
                   <strong>{layoutReport.totalWarnings}</strong>
+                  {placeholderSlotCount > 0 ? ` · रिक्त फोटो जागा: ${placeholderSlotCount}` : ''}
                 </p>
               </div>
 
               <div className="flex flex-wrap gap-1.5">
                 {onApplyBalancedProject && (
-                  <button
-                    type="button"
-                    onClick={handleSmartBalance}
-                    className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold flex items-center gap-1.5"
-                  >
-                    <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                    <span>मंजूर बातम्यांनी रिकामी जागा भरा</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleAutoFix}
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-800 text-[11px] font-bold flex items-center gap-1"
+                    >
+                      <Wrench className="w-3.5 h-3.5 text-slate-700" />
+                      <span>स्वयंचलित दुरुस्ती</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSmartBalance}
+                      className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold flex items-center gap-1.5"
+                    >
+                      <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                      <span>मंजूर बातम्यांनी रिकामी जागा भरा</span>
+                    </button>
+                  </>
                 )}
                 {onOpenNewsManager && (
                   <button
@@ -268,35 +305,56 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = ({
               </div>
             </div>
 
+            {/* Per-page Readiness Badges */}
+            <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5">
+              {activeScopePageReports.map((pr) => (
+                <div
+                  key={pr.pageId}
+                  className={`rounded-lg border px-2 py-1 text-center text-[10px] ${
+                    pr.status === 'critical'
+                      ? 'bg-red-50 border-red-200 text-red-900'
+                      : pr.status === 'needs-attention'
+                        ? 'bg-amber-50 border-amber-200 text-amber-900'
+                        : 'bg-white border-emerald-200 text-emerald-900'
+                  }`}
+                >
+                  <div className="font-extrabold">पान {pr.pageNumber}</div>
+                  <div className="tabular-nums text-[9.5px] opacity-85">
+                    {pr.coveragePct}% · {pr.score}
+                  </div>
+                </div>
+              ))}
+            </div>
+
             {balanceNotice && (
               <div className="text-[11px] bg-white border border-slate-200 rounded-lg px-3 py-2 text-slate-800 font-semibold">
                 {balanceNotice}
               </div>
             )}
 
-            {scopeIssues.length > 0 ? (
+            {actionableIssues.length > 0 ? (
               <ul className="max-h-28 overflow-y-auto space-y-1 text-[11px] text-slate-700 pr-1">
-                {scopeIssues.slice(0, 8).map((issue) => (
+                {actionableIssues.slice(0, 8).map((issue) => (
                   <li key={issue.id} className="flex items-start gap-1.5">
                     <span
                       className={`font-bold shrink-0 ${
                         issue.severity === 'critical' ? 'text-red-700' : 'text-amber-700'
                       }`}
                     >
-                      [पान {issue.pageNumber}]
+                      [पान {issue.pageNumber} · {formatIssueKindLabel(issue.kind)}]
                     </span>
                     <span>{issue.message}</span>
                   </li>
                 ))}
-                {scopeIssues.length > 8 && (
+                {actionableIssues.length > 8 && (
                   <li className="text-slate-500 font-semibold">
-                    + आणखी {scopeIssues.length - 8} सूचना…
+                    + आणखी {actionableIssues.length - 8} सूचना…
                   </li>
                 )}
               </ul>
             ) : (
               <p className="text-[11px] text-emerald-800 font-semibold">
-                निवडलेल्या सर्व पानांवर कोणतेही Overlap, Overflow किंवा अतिरिक्त रिकामी जागा आढळली नाही.
+                निवडलेल्या सर्व पानांवर कोणतेही Overlap, Overflow, पान क्रमांक चूक किंवा अतिरिक्त रिकामी जागा आढळली नाही.
               </p>
             )}
           </section>
@@ -430,7 +488,7 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = ({
           {/* Prepress Bleed & Marks */}
           <section className="space-y-3 border-t border-slate-200 pt-4">
             <h3 className="text-xs font-bold text-slate-800">
-              ३. प्रीप्रेस व मार्किंग (Bleed, Crop Marks & Page Numbers)
+              ३. प्रीप्रेस व मार्किंग (Bleed, Crop Marks &amp; Page Numbers)
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="block">
@@ -490,7 +548,7 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = ({
           {/* Color Profile / Engine */}
           <section className="space-y-2.5 border-t border-slate-200 pt-4">
             <h3 className="text-xs font-bold text-slate-800">
-              ४. कलर प्रोफाइल व PDF इंजिन (Color Profile & Engine)
+              ४. कलर प्रोफाइल व PDF इंजिन (Color Profile &amp; Engine)
             </h3>
 
             <label className="flex items-start gap-2.5 p-3 rounded-lg border border-slate-200 cursor-pointer hover:bg-slate-50">
@@ -502,10 +560,10 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = ({
               />
               <div>
                 <div className="text-xs font-bold text-slate-900">
-                  Client-Side PDF ({dpi} DPI RGB · Vector Marks & TrimBox · Static-Host Compatible)
+                  Hybrid Vector + Photo + Lossless Text ({dpi} DPI · Static-Host Compatible)
                 </div>
                 <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
-                  थेट ब्राउझरमध्ये अचूक मराठी देवनागरी शेपिंग, {dpi} DPI पृष्ठ रेंडरिंग, अचूक TrimBox/BleedBox आणि Vector Crop Marks सह तयार होते. (ही फाइल RGB आहे — CMYK ऑफसेट प्रेससाठी खालील सर्व्हर प्रीप्रेस वापरा.)
+                  वेक्टर चौकट/बॉर्डर/रेषा, थेट क्रॉप्ड छायाचित्रे आणि Lossless मराठी देवनागरी टेक्स्ट लेयरसह अचूक TrimBox/BleedBox PDF तयार होते.
                 </p>
               </div>
             </label>
@@ -535,18 +593,8 @@ export const PdfExportModal: React.FC<PdfExportModalProps> = ({
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
-                  सर्व्हरवरील Ghostscript प्रीप्रेस इंजिनद्वारे RGB → DeviceCMYK रूपांतरण आणि प्रेस-सज्ज PDF तयार करते.
+                  सर्व्हरवरील Ghostscript प्रीप्रेस इंजिनद्वारे RGB → DeviceCMYK रूपांतरण व एम्बेडेड फॉन्टसह प्रेस-सज्ज PDF तयार करते (प्रमाणित PDF/X वैधता प्रेस तपासाद्वारे करावी).
                 </p>
-                {colorMode === 'cmyk-server' && serverStatus.available && (
-                  <label className="flex items-center gap-2 text-xs text-slate-800 mt-2 font-semibold">
-                    <input
-                      type="checkbox"
-                      checked={pdfxMode}
-                      onChange={(e) => setPdfxMode(e.target.checked)}
-                    />
-                    <span>Ghostscript PDF/X-compatibility flag (-dPDFX=true) लागू करा</span>
-                  </label>
-                )}
               </div>
             </label>
           </section>

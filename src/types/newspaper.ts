@@ -19,12 +19,18 @@ export interface TextStyle {
 }
 
 export type TypographyRole =
+  | 'masthead'
   | 'mainHeadline'
   | 'secondaryHeadline'
+  | 'articleHeadline'
   | 'subheadline'
   | 'body'
+  | 'shortNews'
   | 'byline'
+  | 'dateline'
   | 'caption'
+  | 'editorialHeading'
+  | 'pageNumber'
   | 'publication';
 
 export type ElementType =
@@ -111,16 +117,28 @@ export interface NewspaperElement {
 
   // Multi-column Article payload (supports linked overflow)
   article?: {
+    category?: string;
     headline: string;
     subheadline?: string;
+    dateline?: string;
     byline?: string;
+    source?: string;
     body: string;
+    showCategory?: boolean;
+    showSubheadline?: boolean;
+    showDateline?: boolean;
+    showByline?: boolean;
+    showSource?: boolean;
+    paragraphSpacingBeforePt?: number;
+    paragraphSpacingAfterPt?: number;
+    firstLineIndentMm?: number;
     columns: 1 | 2 | 3 | 4 | 5 | 6;
     columnGapMm: number;
     columnRule: boolean;
     columnRuleColor: string;
     headlineStyle: TextStyle;
     subheadlineStyle: TextStyle;
+    datelineStyle?: TextStyle;
     bylineStyle: TextStyle;
     bodyStyle: TextStyle;
     // Linked flow
@@ -132,11 +150,19 @@ export interface NewspaperElement {
       src: string;
       assetId?: string;
       caption?: string;
+      credit?: string;
+      showCaption?: boolean;
       captionStyle?: TextStyle;
       position: 'top-left' | 'top-right' | 'top-full' | 'center';
       widthPct: number;
       heightMm: number;
       fit: 'cover' | 'contain';
+      isPlaceholder?: boolean;
+      placeholderLabel?: string;
+      allowRepeat?: boolean;
+      aspectRatioLabel?: string;
+      naturalWidth?: number;
+      naturalHeight?: number;
     };
   };
 
@@ -146,6 +172,7 @@ export interface NewspaperElement {
     assetId?: string;
     alt: string;
     caption: string;
+    credit?: string;
     showCaption: boolean;
     fit: 'cover' | 'contain';
     aspectLocked: boolean;
@@ -153,6 +180,10 @@ export interface NewspaperElement {
     naturalWidth?: number;
     naturalHeight?: number;
     captionStyle: TextStyle;
+    isPlaceholder?: boolean;
+    placeholderLabel?: string;
+    allowRepeat?: boolean;
+    aspectRatioLabel?: string;
   };
 
   // Advertisement Box payload
@@ -201,6 +232,9 @@ export interface NewspaperPage {
   showColumnRules: boolean;
   columnRuleColor: string;
   backgroundColor: string;
+  baselineGridMm?: number;
+  showBaselineGrid?: boolean;
+  snapToGrid?: boolean;
   elements: NewspaperElement[];
 }
 
@@ -297,6 +331,8 @@ export type NewsVerificationStatus = 'verified' | 'ai-sample';
 export type NewsApprovalStatus = 'approved' | 'pending' | 'rejected';
 export type NewsLengthVariant = 'short' | 'medium' | 'long';
 
+export type NewsBoxFormat = 'standard' | 'fact-box' | 'public-info' | 'district-brief';
+
 export interface NewsDraft {
   id: string;
   headline: string;
@@ -306,12 +342,24 @@ export interface NewsDraft {
   category: NewsCategory;
   language: 'Marathi' | 'Hindi' | 'English';
   lengthVariant: NewsLengthVariant;
+  boxFormat?: NewsBoxFormat;
+  targetPageNumber?: number;
   publicationDate: string;
   verificationStatus: NewsVerificationStatus;
   approvalStatus: NewsApprovalStatus;
   verificationLabel?: string;
   imageSrc?: string;
   updatedAt: string;
+}
+
+export interface EditorialPagePlan {
+  pageNumber: number;
+  titleMr: string;
+  templateId: string;
+  categories: NewsCategory[];
+  summaryMr: string;
+  recommendedStories: number;
+  includeFactBox?: boolean;
 }
 
 export type LayoutIssueKind =
@@ -321,6 +369,21 @@ export type LayoutIssueKind =
   | 'duplicate-headline'
   | 'duplicate-article'
   | 'missing-image'
+  | 'repeated-image'
+  | 'outside-margins'
+  | 'clipped-headline'
+  | 'z-index-conflict'
+  | 'page-numbering'
+  | 'non-justified-body'
+  | 'headline-alignment-inconsistent'
+  | 'unequal-columns'
+  | 'inconsistent-gutter'
+  | 'inconsistent-margins'
+  | 'missing-caption'
+  | 'missing-byline'
+  | 'low-image-resolution'
+  | 'excessive-paragraph-spacing'
+  | 'widow-orphan'
   | 'small-text';
 
 export type LayoutIssueSeverity = 'critical' | 'warning' | 'info';

@@ -7,7 +7,11 @@ import type {
   TextStyle,
 } from '../types/newspaper';
 import { createId, getPageDimensionsMm } from '../utils/dimensions';
-import { SAMPLE_PHOTOS, getDefaultImageForLabel } from '../utils/samplePhotos';
+import {
+  computeAspectRatioLabel,
+  createEditorialPlaceholderLabel,
+  isPlaceholderImageSrc,
+} from '../utils/samplePhotos';
 import { computeArticleTextFlow } from '../utils/textFlow';
 
 const S = {
@@ -142,20 +146,58 @@ export function buildMarathiPool(seedOffset = 0, paragraphCount = 16): string {
   return out.join('\n');
 }
 
+export function isStarterFillerBody(text: string | undefined): boolean {
+  const rawBody = (text || '').trim();
+  if (!rawBody) return true;
+  if (
+    rawBody.startsWith('स्थानिक प्रशासनाने नागरिकांसाठी') ||
+    rawBody.startsWith('संबंधित विभागाने दिलेल्या माहितीनुसार')
+  ) {
+    return true;
+  }
+  return MARATHI_NEWS_PARAGRAPHS.some((p) => rawBody.startsWith(p.slice(0, 28)));
+}
+
+export function trimToCompleteMarathiSentence(text: string, minChars = 35): string {
+  const clean = text.trim();
+  const abbrevPattern = /(?:क्र|डॉ|प्रा|नि|श्री|सौ|ता|जि|दि|रु|कि|मी)$/;
+  for (let i = clean.length - 1; i >= minChars; i--) {
+    const ch = clean[i];
+    if (ch !== '।' && ch !== '.') continue;
+    const before = clean.slice(0, i).trimEnd();
+    if (ch === '.' && abbrevPattern.test(before)) continue;
+    return clean.slice(0, i + 1).trim();
+  }
+  return clean;
+}
+
 export function fillArticleElementToBox(
   el: NewspaperElement,
   seedOffset = 0
 ): NewspaperElement {
   if (el.type !== 'article' || !el.article) return el;
 
-  const insetImage = el.article.insetImage
-    ? {
-        ...el.article.insetImage,
-        src:
-          el.article.insetImage.src ||
-          getDefaultImageForLabel(el.article.insetImage.caption || el.label || el.article.headline),
-      }
-    : undefined;
+  let insetImage = el.article.insetImage;
+  if (insetImage) {
+    const isPh = insetImage.isPlaceholder || isPlaceholderImageSrc(insetImage.src);
+    const clampedPct =
+      insetImage.position === 'top-full'
+        ? 100
+        : Math.min(48, Math.max(34, insetImage.widthPct));
+    const innerW = Math.max(24, el.width - el.paddingMm * 2);
+    const imgW = insetImage.position === 'top-full' ? innerW : (innerW * clampedPct) / 100;
+    insetImage = {
+      ...insetImage,
+      src: isPh ? '' : insetImage.src,
+      isPlaceholder: isPh,
+      placeholderLabel:
+        insetImage.placeholderLabel ||
+        createEditorialPlaceholderLabel(insetImage.caption || el.label || el.article.headline),
+      aspectRatioLabel:
+        insetImage.aspectRatioLabel || computeAspectRatioLabel(imgW, insetImage.heightMm),
+      widthPct: clampedPct,
+    };
+  }
 
   const workingEl: NewspaperElement = {
     ...el,
@@ -167,30 +209,49 @@ export function fillArticleElementToBox(
 
   // Preserve custom user prose if it wasn't one of our starter template fillers
   const rawBody = el.article.body.trim();
-  const isStarterFiller =
-    rawBody.startsWith('स्थानिक प्रशासनाने नागरिकांसाठी') ||
-    rawBody.startsWith('संबंधित विभागाने दिलेल्या माहितीनुसार');
-
-  if (rawBody.length > 0 && !isStarterFiller) {
+  if (rawBody.length > 0 && !isStarterFillerBody(rawBody)) {
     return workingEl;
   }
 
-  const pool = buildMarathiPool(seedOffset, 22);
+  const pool = buildMarathiPool(seedOffset, 24);
   const flow = computeArticleTextFlow(workingEl, pool);
-  let fitted = flow.visibleText.trim();
+  let fitted = flow.hasOverflow
+    ? trimToCompleteMarathiSentence(flow.visibleText)
+    : flow.visibleText.trim();
 
-  if (flow.hasOverflow && fitted.length > 60) {
-    const lastDanda = fitted.lastIndexOf('।');
-    if (lastDanda > fitted.length - 140 && lastDanda > 40) {
-      fitted = fitted.slice(0, lastDanda + 1);
+  // Verify the fitted text fits inside the box without residual overflow and ends on a complete sentence
+  for (let guard = 0; guard < 6 && fitted.length > 45; guard++) {
+    const check = computeArticleTextFlow(workingEl, fitted);
+    if (!check.hasOverflow) break;
+    const nextTrimmed = trimToCompleteMarathiSentence(check.visibleText);
+    if (nextTrimmed.length >= 35 && nextTrimmed.length < fitted.length) {
+      fitted = nextTrimmed;
+    } else {
+      fitted = trimToCompleteMarathiSentence(check.visibleText);
+      break;
     }
   }
+
+  const normalizedBody = (fitted || MARATHI_FILLER_LONG)
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join('\n');
 
   return {
     ...workingEl,
     article: {
       ...workingEl.article!,
-      body: fitted || MARATHI_FILLER_LONG,
+      paragraphSpacingBeforePt: workingEl.article!.paragraphSpacingBeforePt ?? 0,
+      paragraphSpacingAfterPt: workingEl.article!.paragraphSpacingAfterPt ?? 2.2,
+      bodyStyle: {
+        ...workingEl.article!.bodyStyle,
+        align:
+          workingEl.article!.bodyStyle.align === 'center'
+            ? 'center'
+            : 'justify',
+      },
+      body: normalizedBody,
     },
   };
 }
@@ -205,12 +266,19 @@ function finalizeTemplatePage(
       const offset = (base.pageNumber - 1) * 7 + articleIdx++;
       return fillArticleElementToBox(el, offset);
     }
-    if (el.type === 'image' && el.image && !el.image.src) {
+    if (el.type === 'image' && el.image) {
+      const isPh = el.image.isPlaceholder || isPlaceholderImageSrc(el.image.src);
       return {
         ...el,
         image: {
           ...el.image,
-          src: getDefaultImageForLabel(el.label || el.image.alt || el.image.caption),
+          src: isPh ? '' : el.image.src,
+          isPlaceholder: isPh,
+          placeholderLabel:
+            el.image.placeholderLabel ||
+            createEditorialPlaceholderLabel(el.image.caption || el.label || el.image.alt),
+          aspectRatioLabel:
+            el.image.aspectRatioLabel || computeAspectRatioLabel(el.width, el.height),
         },
       };
     }
@@ -218,7 +286,13 @@ function finalizeTemplatePage(
   });
 
   return scalePageToDimensions(
-    { ...base, elements },
+    {
+      ...base,
+      baselineGridMm: base.baselineGridMm ?? 4.23,
+      showBaselineGrid: base.showBaselineGrid ?? false,
+      snapToGrid: base.snapToGrid ?? true,
+      elements,
+    },
     'a3',
     'portrait',
     meta.pageSize,
@@ -333,13 +407,13 @@ function makeDivider(
 }
 
 export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
-  // 1. FRONT PAGE
+  // 1. FRONT PAGE (Dominant Lead Story + Secondary Stack + Highlights + 3-Photo Strip + Balanced Bottom)
   {
     id: 'front-page',
     nameMr: 'मुख्य पान (फ्रंट पेज)',
     nameEn: 'Front Page',
     category: 'मुखपृष्ठ',
-    description: 'भव्य लाल मास्टहेड, अंक माहिती पट्टी, दोन प्रमुख बातम्या, रंगीत बॅनर्स, ४-फोटो पट्टी व स्तंभ बातम्या.',
+    description: 'भव्य लाल मास्टहेड, अंक माहिती पट्टी, एक प्रमुख मुख्य बातमी (Lead Story), दुय्यम बातम्या, ठळक घडामोडी चौकट, ३-फोटो पट्टी व संतुलित तळ स्तंभ.',
     defaultPageSize: 'a3',
     defaultOrientation: 'portrait',
     previewKind: 'front',
@@ -394,334 +468,291 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
               barTextColor: '#ffffff',
             },
           },
-          // Left Top Story
+          // Dominant Top-Left Lead Story (3 columns wide, 194mm)
           {
             id: createId('hl'),
             type: 'headline',
-            label: 'डावी प्रमुख हेडलाईन',
+            label: 'मुख्य महामथळा (Lead Headline)',
             x: 11,
             y: 63,
-            width: 134,
-            height: 17,
+            width: 194,
+            height: 24,
             ...baseStyle({ paddingMm: 0.5 }),
             headline: {
               text: 'मुख्य प्रशासकीय मोहिमेअंतर्गत विशेष तपासणी आणि कडक कारवाईचे निर्देश',
+              subtext: 'परवाने, नागरी सुरक्षा व पायाभूत कामांचा उच्चस्तरीय आढावा; प्रत्येक प्रभागात स्वतंत्र समन्वयक नेमणार',
               variant: 'plain',
-              style: S.serifHeadline(14, '#111111', 'center'),
-            },
-          },
-          {
-            id: createId('bnr'),
-            type: 'headline',
-            label: 'जांभळा हेडलाईन बॅनर',
-            x: 11,
-            y: 81,
-            width: 134,
-            height: 15,
-            ...baseStyle({ backgroundColor: '#7D247B', paddingMm: 2 }),
-            headline: {
-              text: 'नियमभंग करणाऱ्यांवर मोठी कारवाई, संबंधित विभागाचे विशेष पथक सक्रिय',
-              variant: 'purple-banner',
-              style: S.sansBanner(12, '#ffffff', 'center'),
-            },
-          },
-          {
-            id: createId('img'),
-            type: 'image',
-            label: 'डाव्या बातमीचा फोटो',
-            x: 11,
-            y: 98,
-            width: 72,
-            height: 64,
-            ...baseStyle(),
-            image: {
-              src: SAMPLE_PHOTOS.inspectionWarehouse,
-              alt: 'तपासणी मोहीम नमुना फोटो',
-              caption: 'वार्ताहर छायाचित्र',
-              showCaption: true,
-              fit: 'cover',
-              aspectLocked: false,
-              crop: { xPct: 50, yPct: 50, zoom: 1 },
-              captionStyle: S.caption(8.2, '#111111'),
+              style: S.serifHeadline(18.5, '#111111', 'left'),
+              subtextStyle: S.subheadline(9.5, '#334155'),
             },
           },
           {
             id: createId('art'),
             type: 'article',
-            label: 'डावी मुख्य बातमी (२ स्तंभ)',
+            label: 'प्रमुख मुख्य बातमी (Lead Story)',
             x: 11,
-            y: 98,
-            width: 134,
-            height: 144,
+            y: 89,
+            width: 194,
+            height: 145,
             ...baseStyle({ paddingMm: 0.5 }),
             article: {
               headline: '',
-              byline: 'प्रतिनिधी · मुंबई',
+              byline: 'मुख्य प्रतिनिधी · मुंबई',
               body: MARATHI_FILLER_LONG + '\n' + MARATHI_FILLER_SHORT,
-              columns: 2,
+              columns: 3,
               columnGapMm: 3.5,
-              columnRule: false,
+              columnRule: true,
               columnRuleColor: '#cbd5e1',
-              headlineStyle: S.serifHeadline(13, '#111111', 'left'),
+              headlineStyle: S.serifHeadline(14, '#111111', 'left'),
               subheadlineStyle: S.subheadline(),
               bylineStyle: S.byline(),
-              bodyStyle: S.body(8.5),
+              bodyStyle: S.body(8.6),
               insetImage: {
-                src: SAMPLE_PHOTOS.inspectionWarehouse,
-                caption: 'प्रतिनिधी छायाचित्र',
-                position: 'top-left',
-                widthPct: 53,
+                src: '',
+                isPlaceholder: true,
+                placeholderLabel: 'प्रमुख तपासणी मोहीम स्थळ छायाचित्र',
+                caption: 'मुख्य आढावा व स्थळ पाहणी : संबंधित विभागाचे अधिकारी उपस्थित.',
+                position: 'top-right',
+                widthPct: 48,
                 heightMm: 62,
                 fit: 'cover',
               },
             },
           },
-          makeDivider(148.5, 63, 0.6, 179, 'vertical', 0.8, '#333333'),
-          // Right Top Story
+          makeDivider(207.5, 63, 0.6, 171, 'vertical', 0.8, '#333333'),
+          // Right Secondary Stack (76mm wide)
           {
             id: createId('bnr'),
             type: 'headline',
-            label: 'निळा हेडलाईन बॅनर',
-            x: 152,
+            label: 'निळा दुय्यम बॅनर',
+            x: 210,
             y: 63,
-            width: 134,
-            height: 33,
-            ...baseStyle({ backgroundColor: '#282A7E', paddingMm: 2.5 }),
+            width: 76,
+            height: 22,
+            ...baseStyle({ backgroundColor: '#282A7E', paddingMm: 2 }),
             headline: {
-              text: 'नागरी पुनर्वसन व विकास कामांचा प्रश्न मार्गी लावण्यासाठी उच्चस्तरीय आढावा बैठक संपन्न',
+              text: 'नागरी पुनर्वसन व विकास कामांचा प्रश्न मार्गी लावण्यासाठी आढावा बैठक',
               variant: 'blue-banner',
-              style: S.sansBanner(14, '#ffffff', 'center'),
-            },
-          },
-          {
-            id: createId('img'),
-            type: 'image',
-            label: 'बैठक छायाचित्र',
-            x: 152,
-            y: 98,
-            width: 134,
-            height: 60,
-            ...baseStyle(),
-            image: {
-              src: SAMPLE_PHOTOS.civicMeeting,
-              alt: 'आढावा बैठक छायाचित्र',
-              caption: '',
-              showCaption: false,
-              fit: 'cover',
-              aspectLocked: false,
-              crop: { xPct: 50, yPct: 50, zoom: 1 },
-              captionStyle: S.caption(),
+              style: S.sansBanner(11, '#ffffff', 'center'),
             },
           },
           {
             id: createId('art'),
             type: 'article',
             label: 'उजवी मुख्य बातमी (३ स्तंभ)',
-            x: 152,
-            y: 160,
-            width: 134,
-            height: 82,
+            x: 210,
+            y: 87,
+            width: 76,
+            height: 86,
             ...baseStyle({ paddingMm: 0.5 }),
             article: {
               headline: '',
               byline: 'मुंबई :',
               body: MARATHI_FILLER_LONG,
-              columns: 3,
+              columns: 1,
               columnGapMm: 3,
               columnRule: false,
               columnRuleColor: '#cbd5e1',
-              headlineStyle: S.serifHeadline(13, '#111111', 'left'),
+              headlineStyle: S.serifHeadline(12, '#111111', 'left'),
               subheadlineStyle: S.subheadline(),
               bylineStyle: S.byline(),
-              bodyStyle: S.body(8.2),
+              bodyStyle: S.body(8.3),
               continuationOutLabel: 'पान २ वर',
             },
           },
-          // Lower Full Width Lead
-          makeDivider(11, 245, 275, 0.8, 'horizontal', 1.2, '#111111'),
+          {
+            id: createId('art'),
+            type: 'article',
+            label: 'ठळक घडामोडी (Highlights)',
+            x: 210,
+            y: 176,
+            width: 76,
+            height: 58,
+            ...baseStyle({
+              backgroundColor: '#f8fafc',
+              paddingMm: 2,
+              borderWidth: 0.8,
+              borderColor: '#7D247B',
+              borderStyle: 'solid',
+            }),
+            article: {
+              headline: 'ठळक घडामोडी',
+              body:
+                '• प्रमुख महामार्गांवर वाहतूक नियमन व सिग्नल अद्ययावतीकरण सुरू.\n' +
+                '• ग्रामीण आरोग्य केंद्रांमध्ये तपासणी मोहीम व औषध साठा सज्ज.\n' +
+                '• नालेसफाई व पाणीपुरवठा कामांचा साप्ताहिक आढावा घेण्याचे निर्देश.',
+              columns: 1,
+              columnGapMm: 2.5,
+              columnRule: false,
+              columnRuleColor: '#cbd5e1',
+              headlineStyle: S.serifHeadline(11.5, '#7D247B', 'left'),
+              subheadlineStyle: S.subheadline(),
+              bylineStyle: S.byline(),
+              bodyStyle: S.body(8.0, '#1e293b'),
+            },
+          },
+          // Lower Full-Width Feature Lead
+          makeDivider(11, 237, 275, 0.8, 'horizontal', 1.2, '#111111'),
           {
             id: createId('hl'),
             type: 'headline',
             label: 'खालची लाल महाहेडलाईन',
             x: 11,
-            y: 248,
+            y: 240,
             width: 275,
-            height: 29,
+            height: 22,
             ...baseStyle(),
             headline: {
               text: 'महानगरपालिका क्षेत्रातील अनधिकृत बांधकामांवर ठोस कारवाई कधी होणार?',
               variant: 'red',
-              style: S.serifHeadline(26, '#D41724', 'center'),
+              style: S.serifHeadline(22, '#D41724', 'center'),
             },
           },
-          // 4 Photo Strip
+          // Balanced 3-Photo Strip
           {
             id: createId('img'),
             type: 'image',
-            label: 'फोटो पट्टी १',
+            label: 'मुखपृष्ठ पाहणी फोटो १',
             x: 11,
-            y: 279,
-            width: 67,
-            height: 48,
-            ...baseStyle(),
+            y: 264,
+            width: 89,
+            height: 49,
+            ...baseStyle({ borderWidth: 0.5, borderColor: '#cbd5e1', borderStyle: 'solid' }),
             image: {
-              src: SAMPLE_PHOTOS.streetSite1,
+              src: '',
+              isPlaceholder: true,
+              placeholderLabel: 'परिसर पाहणी स्थळ १',
               alt: 'परिसर पाहणी १',
-              caption: '',
-              showCaption: false,
+              caption: 'प्रभाग क्र. १ मधील प्रत्यक्ष स्थळ पाहणी.',
+              showCaption: true,
               fit: 'cover',
               aspectLocked: false,
               crop: { xPct: 50, yPct: 50, zoom: 1 },
-              captionStyle: S.caption(),
+              captionStyle: S.caption(7.8),
             },
           },
           {
             id: createId('img'),
             type: 'image',
-            label: 'फोटो पट्टी २',
-            x: 80.3,
-            y: 279,
-            width: 67,
-            height: 48,
-            ...baseStyle(),
+            label: 'मुखपृष्ठ पाहणी फोटो २',
+            x: 104,
+            y: 264,
+            width: 89,
+            height: 49,
+            ...baseStyle({ borderWidth: 0.5, borderColor: '#cbd5e1', borderStyle: 'solid' }),
             image: {
-              src: SAMPLE_PHOTOS.streetSite2,
+              src: '',
+              isPlaceholder: true,
+              placeholderLabel: 'परिसर पाहणी स्थळ २',
               alt: 'परिसर पाहणी २',
-              caption: '',
-              showCaption: false,
+              caption: 'पायाभूत सुविधा व रस्ते दुरुस्ती आढावा.',
+              showCaption: true,
               fit: 'cover',
               aspectLocked: false,
               crop: { xPct: 50, yPct: 50, zoom: 1 },
-              captionStyle: S.caption(),
+              captionStyle: S.caption(7.8),
             },
           },
           {
             id: createId('img'),
             type: 'image',
-            label: 'फोटो पट्टी ३',
-            x: 149.6,
-            y: 279,
-            width: 67,
-            height: 48,
-            ...baseStyle(),
+            label: 'मुखपृष्ठ पाहणी फोटो ३',
+            x: 197,
+            y: 264,
+            width: 89,
+            height: 49,
+            ...baseStyle({ borderWidth: 0.5, borderColor: '#cbd5e1', borderStyle: 'solid' }),
             image: {
-              src: SAMPLE_PHOTOS.streetSite3,
+              src: '',
+              isPlaceholder: true,
+              placeholderLabel: 'परिसर पाहणी स्थळ ३',
               alt: 'परिसर पाहणी ३',
-              caption: '',
-              showCaption: false,
+              caption: 'स्थानिक तक्रार निवारण व नागरिक संवाद.',
+              showCaption: true,
               fit: 'cover',
               aspectLocked: false,
               crop: { xPct: 50, yPct: 50, zoom: 1 },
-              captionStyle: S.caption(),
+              captionStyle: S.caption(7.8),
             },
           },
-          {
-            id: createId('img'),
-            type: 'image',
-            label: 'फोटो पट्टी ४',
-            x: 219,
-            y: 279,
-            width: 67,
-            height: 48,
-            ...baseStyle(),
-            image: {
-              src: SAMPLE_PHOTOS.streetSite4,
-              alt: 'परिसर पाहणी ४',
-              caption: '',
-              showCaption: false,
-              fit: 'cover',
-              aspectLocked: false,
-              crop: { xPct: 50, yPct: 50, zoom: 1 },
-              captionStyle: S.caption(),
-            },
-          },
-          // Lower 4-col + blue box
+          // Lower Balanced 3-Box Strip
           {
             id: createId('art'),
             type: 'article',
-            label: 'तळ स्तंभ १',
+            label: 'तळ डावी बातमी (२ स्तंभ)',
             x: 11,
-            y: 331,
-            width: 67,
-            height: 77,
-            ...baseStyle(),
+            y: 317,
+            width: 134,
+            height: 92,
+            ...baseStyle({ paddingMm: 0.5 }),
             article: {
-              headline: '',
+              headline: 'रस्ते, पाणीपुरवठा आणि स्वच्छता प्रश्नांवर तातडीच्या उपाययोजना',
               byline: 'वार्ताहर :',
-              body: MARATHI_FILLER_SHORT,
-              columns: 1,
-              columnGapMm: 3,
-              columnRule: false,
-              columnRuleColor: '#cbd5e1',
-              headlineStyle: S.serifHeadline(12),
-              subheadlineStyle: S.subheadline(),
-              bylineStyle: S.byline(),
-              bodyStyle: S.body(8.8),
-            },
-          },
-          {
-            id: createId('bnr'),
-            type: 'headline',
-            label: 'मध्यम निळा बॉक्स',
-            x: 80.3,
-            y: 331,
-            width: 136.3,
-            height: 29,
-            ...baseStyle({ backgroundColor: '#282A7E', paddingMm: 2.5 }),
-            headline: {
-              text: 'प्रशासनाच्या दुर्लक्षाबाबत स्थानिक नागरिकांचा तीव्र सवाल',
-              variant: 'blue-banner',
-              style: S.sansBanner(14, '#ffffff', 'center'),
-            },
-          },
-          {
-            id: createId('art'),
-            type: 'article',
-            label: 'तळ स्तंभ २-३',
-            x: 80.3,
-            y: 363,
-            width: 136.3,
-            height: 45,
-            ...baseStyle(),
-            article: {
-              headline: '',
               body: MARATHI_FILLER_SHORT,
               columns: 2,
               columnGapMm: 3.5,
-              columnRule: false,
+              columnRule: true,
               columnRuleColor: '#cbd5e1',
-              headlineStyle: S.serifHeadline(12),
+              headlineStyle: S.serifHeadline(13, '#111111', 'left'),
               subheadlineStyle: S.subheadline(),
               bylineStyle: S.byline(),
-              bodyStyle: S.body(8.6),
+              bodyStyle: S.body(8.5),
             },
           },
           {
             id: createId('art'),
             type: 'article',
-            label: 'तळ स्तंभ ४',
-            x: 219,
-            y: 331,
-            width: 67,
-            height: 77,
-            ...baseStyle(),
+            label: 'तळ मध्य विशेष बॉक्स',
+            x: 149,
+            y: 317,
+            width: 66,
+            height: 92,
+            ...baseStyle({
+              backgroundColor: '#eff6ff',
+              paddingMm: 2.2,
+              borderWidth: 0.8,
+              borderColor: '#282A7E',
+              borderStyle: 'solid',
+            }),
             article: {
-              headline: '',
+              headline: 'प्रशासनाच्या दुर्लक्षाबाबत नागरिकांचा सवाल',
+              byline: 'नागरी कक्ष',
               body: MARATHI_FILLER_SHORT,
               columns: 1,
               columnGapMm: 3,
               columnRule: false,
               columnRuleColor: '#cbd5e1',
-              headlineStyle: S.serifHeadline(12),
+              headlineStyle: S.serifHeadline(12, '#282A7E', 'left'),
               subheadlineStyle: S.subheadline(),
               bylineStyle: S.byline(),
-              bodyStyle: S.body(8.8),
+              bodyStyle: S.body(8.3, '#1e293b'),
+            },
+          },
+          {
+            id: createId('art'),
+            type: 'article',
+            label: 'तळ उजवी बातमी (१ स्तंभ)',
+            x: 219,
+            y: 317,
+            width: 67,
+            height: 92,
+            ...baseStyle({ paddingMm: 0.5 }),
+            article: {
+              headline: 'तातडीचे तांत्रिक पथक कार्यान्वित',
+              byline: 'उपशहर प्रतिनिधी',
+              body: MARATHI_FILLER_SHORT,
+              columns: 1,
+              columnGapMm: 3,
+              columnRule: false,
+              columnRuleColor: '#cbd5e1',
+              headlineStyle: S.serifHeadline(12.5, '#C7192D', 'left'),
+              subheadlineStyle: S.subheadline(),
+              bylineStyle: S.byline(),
+              bodyStyle: S.body(8.3),
             },
           },
         ],
       };
-      // Remove duplicate standalone left image since insetImage handles wrapping cleanly
-      base.elements = base.elements.filter((el) => el.label !== 'डाव्या बातमीचा फोटो');
       return finalizeTemplatePage(base, meta);
     },
   },
@@ -744,8 +775,8 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
         templateId: 'editorial-page',
         marginsMm: { top: 10, right: 11, bottom: 10, left: 11 },
         columnCount: 5,
-        columnGapMm: 3.5,
-        columnWeights: [1.3, 1, 1, 1, 1],
+        columnGapMm: 4,
+        columnWeights: [1, 1, 1, 1, 1],
         showColumnRules: false,
         columnRuleColor: '#cbd5e1',
         backgroundColor: '#ffffff',
@@ -795,6 +826,7 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
             ...baseStyle({ zIndex: 4, paddingMm: 1 }),
             article: {
               headline: 'सार्वजनिक सेवा आणि प्रशासकीय जबाबदारी',
+              byline: 'संपादकीय विभाग',
               body: MARATHI_FILLER_LONG + '\n' + MARATHI_FILLER_LONG + '\n' + MARATHI_FILLER_LONG,
               columns: 2,
               columnGapMm: 3,
@@ -818,6 +850,7 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
             ...baseStyle({ paddingMm: 0.5 }),
             article: {
               headline: 'शहरातील तपासणी मोहिमेअंतर्गत परवाने निलंबित, व्यवसायिकांना नियमांचे पालन करण्याचे निर्देश',
+              byline: 'मुख्य प्रतिनिधी · मुंबई',
               body: MARATHI_FILLER_LONG + '\n' + MARATHI_FILLER_LONG,
               columns: 4,
               columnGapMm: 3.5,
@@ -842,6 +875,7 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
             ...baseStyle({ paddingMm: 0.5 }),
             article: {
               headline: 'तालुकास्तरीय कार्यकारिणीवर नव्या पदाधिकाऱ्यांची निवड जाहीर',
+              byline: 'जिल्हा वृत्तसेवा',
               body: MARATHI_FILLER_LONG + '\n' + MARATHI_FILLER_SHORT,
               columns: 4,
               columnGapMm: 3.5,
@@ -852,11 +886,13 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
               bylineStyle: S.byline(),
               bodyStyle: S.body(8.5),
               insetImage: {
-                src: SAMPLE_PHOTOS.portraitLeader,
-                caption: 'निवड नमुना छायाचित्र',
+                src: '',
+                isPlaceholder: true,
+                placeholderLabel: 'निवडलेल्या पदाधिकाऱ्यांचे व्यक्तिचित्र',
+                caption: 'निवड छायाचित्र',
                 position: 'top-left',
-                widthPct: 24,
-                heightMm: 62,
+                widthPct: 36,
+                heightMm: 52,
                 fit: 'cover',
               },
             },
@@ -897,6 +933,7 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
             ...baseStyle({ paddingMm: 0.5 }),
             article: {
               headline: 'प्रशासकीय तपासणी मोहिमेचा पुढील टप्पा आणि तक्रार निवारण यंत्रणा',
+              byline: 'विशेष वृत्तसेवा',
               body: MARATHI_FILLER_LONG,
               columns: 4,
               columnGapMm: 3.5,
@@ -906,7 +943,6 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
               subheadlineStyle: S.subheadline(),
               bylineStyle: S.byline(),
               bodyStyle: S.body(8.2),
-              continuationInLabel: 'पान १ वरून',
             },
           },
         ],
@@ -933,7 +969,7 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
         templateId: 'standard-news',
         marginsMm: { top: 10, right: 11, bottom: 10, left: 11 },
         columnCount: 5,
-        columnGapMm: 3.5,
+        columnGapMm: 4,
         columnWeights: [1, 1, 1, 1, 1],
         showColumnRules: true,
         columnRuleColor: '#cbd5e1',
@@ -988,7 +1024,9 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
             height: 94,
             ...baseStyle(),
             image: {
-              src: SAMPLE_PHOTOS.reviewMeetingLarge,
+              src: '',
+              isPlaceholder: true,
+              placeholderLabel: 'आढावा बैठक केंद्रित छायाचित्र',
               alt: 'आढावा बैठक छायाचित्र',
               caption: 'आढावा बैठकीत अधिकारी व मान्यवर उपस्थित होते.',
               showCaption: true,
@@ -1080,10 +1118,12 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
               bylineStyle: S.byline(),
               bodyStyle: S.body(8.3),
               insetImage: {
-                src: SAMPLE_PHOTOS.streetSite1,
+                src: '',
+                isPlaceholder: true,
+                placeholderLabel: 'परिसर पाहणी छायाचित्र',
                 caption: 'परिसर पाहणी',
                 position: 'top-left',
-                widthPct: 33,
+                widthPct: 44,
                 heightMm: 52,
                 fit: 'cover',
               },
@@ -1127,11 +1167,13 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
               bylineStyle: S.byline(),
               bodyStyle: S.body(8.3),
               insetImage: {
-                src: SAMPLE_PHOTOS.streetSite3,
+                src: '',
+                isPlaceholder: true,
+                placeholderLabel: 'नियोजित जागा छायाचित्र',
                 caption: 'नियोजित जागा',
                 position: 'top-left',
-                widthPct: 64,
-                heightMm: 58,
+                widthPct: 46,
+                heightMm: 54,
                 fit: 'cover',
               },
             },
@@ -1192,7 +1234,9 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
             height: 122,
             ...baseStyle({ borderWidth: 0.6, borderColor: '#cbd5e1', borderStyle: 'solid' }),
             image: {
-              src: SAMPLE_PHOTOS.reviewMeetingLarge,
+              src: '',
+              isPlaceholder: true,
+              placeholderLabel: 'मुख्य विकास प्रकल्प आढावा फोटो',
               alt: 'मुख्य छायाचित्र',
               caption: 'विकास प्रकल्पांच्या आढावा बैठकीचे मुख्य छायाचित्र व प्रत्यक्ष पाहणी.',
               showCaption: true,
@@ -1235,7 +1279,9 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
             height: 86,
             ...baseStyle(),
             image: {
-              src: SAMPLE_PHOTOS.coastalAction,
+              src: '',
+              isPlaceholder: true,
+              placeholderLabel: 'परिसर स्वच्छता कारवाई फोटो',
               alt: 'फोटो २',
               caption: 'परिसर स्वच्छता आणि संरक्षक कारवाईची झलक.',
               showCaption: true,
@@ -1255,7 +1301,9 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
             height: 86,
             ...baseStyle(),
             image: {
-              src: SAMPLE_PHOTOS.inspectionWarehouse,
+              src: '',
+              isPlaceholder: true,
+              placeholderLabel: 'विशेष पथक तपासणी फोटो',
               alt: 'फोटो ३',
               caption: 'विशेष पथकाची तपासणी मोहीम.',
               showCaption: true,
@@ -1360,7 +1408,9 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
             height: 115,
             ...baseStyle({ borderWidth: 0.8, borderColor: '#111111', borderStyle: 'solid' }),
             image: {
-              src: SAMPLE_PHOTOS.policeAction,
+              src: '',
+              isPlaceholder: true,
+              placeholderLabel: 'ब्रेकिंग घटनास्थळ पंचनामा फोटो',
               alt: 'ब्रेकिंग न्यूज फोटो',
               caption: 'तपास पथकाकडून घटनास्थळाची पाहणी व पंचनामा.',
               showCaption: true,
@@ -1508,7 +1558,9 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
               bylineStyle: S.byline(),
               bodyStyle: S.body(9),
               insetImage: {
-                src: SAMPLE_PHOTOS.civicMeeting,
+                src: '',
+                isPlaceholder: true,
+                placeholderLabel: 'राजकीय बैठक मुख्य छायाचित्र',
                 caption: 'राजकीय बैठक छायाचित्र',
                 position: 'top-full',
                 widthPct: 100,
@@ -1539,7 +1591,9 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
               bylineStyle: S.byline(),
               bodyStyle: S.body(8.8),
               insetImage: {
-                src: SAMPLE_PHOTOS.portraitLeader,
+                src: '',
+                isPlaceholder: true,
+                placeholderLabel: 'पदाधिकारी / प्रवक्ते छायाचित्र',
                 caption: 'प्रवक्ते छायाचित्र',
                 position: 'top-full',
                 widthPct: 100,
@@ -1645,7 +1699,9 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
             height: 108,
             ...baseStyle(),
             image: {
-              src: SAMPLE_PHOTOS.coastalAction,
+              src: '',
+              isPlaceholder: true,
+              placeholderLabel: 'शहरी नियोजन विशेष कव्हर फोटो',
               alt: 'विशेष लेख छायाचित्र',
               caption: 'शहरी नियोजन आणि पर्यावरण संतुलन यांचा एकत्रित विचार आवश्यक.',
               showCaption: true,
@@ -1937,10 +1993,12 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
               bylineStyle: S.byline(),
               bodyStyle: S.body(8.5),
               insetImage: {
-                src: SAMPLE_PHOTOS.streetSite2,
+                src: '',
+                isPlaceholder: true,
+                placeholderLabel: 'ग्रामीण आरोग्य शिबिर छायाचित्र',
                 caption: 'शिबिर स्थळ',
                 position: 'top-right',
-                widthPct: 48,
+                widthPct: 46,
                 heightMm: 46,
                 fit: 'cover',
               },
@@ -2015,10 +2073,12 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
               bylineStyle: S.byline(),
               bodyStyle: S.body(8.5),
               insetImage: {
-                src: SAMPLE_PHOTOS.streetSite1,
+                src: '',
+                isPlaceholder: true,
+                placeholderLabel: 'नालेसफाई पाहणी छायाचित्र',
                 caption: 'नालेसफाई पाहणी',
                 position: 'top-left',
-                widthPct: 48,
+                widthPct: 46,
                 heightMm: 46,
                 fit: 'cover',
               },
@@ -2127,7 +2187,9 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
             height: 75,
             ...baseStyle(),
             image: {
-              src: SAMPLE_PHOTOS.coastalAction,
+              src: '',
+              isPlaceholder: true,
+              placeholderLabel: 'खाडी परिसर कारवाई छायाचित्र',
               alt: 'कारवाई छायाचित्र',
               caption: '',
               showCaption: false,
@@ -2220,11 +2282,13 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
               bylineStyle: S.byline(),
               bodyStyle: S.body(8.1),
               insetImage: {
-                src: SAMPLE_PHOTOS.policeAction,
+                src: '',
+                isPlaceholder: true,
+                placeholderLabel: 'विशेष पथक कारवाई छायाचित्र',
                 caption: 'पोलीस कारवाई',
                 position: 'top-left',
-                widthPct: 64,
-                heightMm: 52,
+                widthPct: 46,
+                heightMm: 50,
                 fit: 'cover',
               },
             },
@@ -2267,11 +2331,13 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
               bylineStyle: S.byline(),
               bodyStyle: S.body(8.1),
               insetImage: {
-                src: SAMPLE_PHOTOS.inspectionWarehouse,
+                src: '',
+                isPlaceholder: true,
+                placeholderLabel: 'तपासणी पथक स्थळ छायाचित्र',
                 caption: 'तपासणी पथक',
                 position: 'top-left',
-                widthPct: 64,
-                heightMm: 52,
+                widthPct: 46,
+                heightMm: 50,
                 fit: 'cover',
               },
             },
@@ -2378,7 +2444,9 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
             height: 74,
             ...baseStyle(),
             image: {
-              src: SAMPLE_PHOTOS.policeAction,
+              src: '',
+              isPlaceholder: true,
+              placeholderLabel: 'तपास मोहीम घटनास्थळ छायाचित्र',
               alt: 'तपास मोहीम छायाचित्र',
               caption: 'संयुक्त तपास पथकाने घटनास्थळी घेतलेला पंचनामा व जप्त केलेली कागदपत्रे.',
               showCaption: true,
@@ -2470,10 +2538,12 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
               bylineStyle: S.byline(),
               bodyStyle: S.body(8.1),
               insetImage: {
-                src: SAMPLE_PHOTOS.coastalAction,
+                src: '',
+                isPlaceholder: true,
+                placeholderLabel: 'रात्रीची गस्त पथक छायाचित्र',
                 caption: 'गस्ती पथक कारवाई',
                 position: 'top-left',
-                widthPct: 62,
+                widthPct: 46,
                 heightMm: 46,
                 fit: 'cover',
               },
@@ -2517,10 +2587,12 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
               bylineStyle: S.byline(),
               bodyStyle: S.body(8.1),
               insetImage: {
-                src: SAMPLE_PHOTOS.inspectionWarehouse,
+                src: '',
+                isPlaceholder: true,
+                placeholderLabel: 'सायबर तपास कक्ष छायाचित्र',
                 caption: 'तपास कक्ष पाहणी',
                 position: 'top-left',
-                widthPct: 62,
+                widthPct: 46,
                 heightMm: 46,
                 fit: 'cover',
               },
@@ -2613,7 +2685,9 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
             height: 46,
             ...baseStyle({ borderWidth: 0.4, borderColor: '#cbd5e1', borderStyle: 'solid' }),
             image: {
-              src: SAMPLE_PHOTOS.streetSite1,
+              src: '',
+              isPlaceholder: true,
+              placeholderLabel: 'प्रभाग क्र. १ पाहणी फोटो',
               alt: 'पाहणी स्थळ १',
               caption: 'प्रभाग क्र. १ पाहणी',
               showCaption: true,
@@ -2633,7 +2707,9 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
             height: 46,
             ...baseStyle({ borderWidth: 0.4, borderColor: '#cbd5e1', borderStyle: 'solid' }),
             image: {
-              src: SAMPLE_PHOTOS.streetSite2,
+              src: '',
+              isPlaceholder: true,
+              placeholderLabel: 'प्रभाग क्र. २ पाहणी फोटो',
               alt: 'पाहणी स्थळ २',
               caption: 'प्रभाग क्र. २ पाहणी',
               showCaption: true,
@@ -2653,7 +2729,9 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
             height: 46,
             ...baseStyle({ borderWidth: 0.4, borderColor: '#cbd5e1', borderStyle: 'solid' }),
             image: {
-              src: SAMPLE_PHOTOS.streetSite3,
+              src: '',
+              isPlaceholder: true,
+              placeholderLabel: 'प्रभाग क्र. ३ पाहणी फोटो',
               alt: 'पाहणी स्थळ ३',
               caption: 'प्रभाग क्र. ३ पाहणी',
               showCaption: true,
@@ -2673,7 +2751,9 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
             height: 46,
             ...baseStyle({ borderWidth: 0.4, borderColor: '#cbd5e1', borderStyle: 'solid' }),
             image: {
-              src: SAMPLE_PHOTOS.streetSite4,
+              src: '',
+              isPlaceholder: true,
+              placeholderLabel: 'प्रभाग क्र. ४ पाहणी फोटो',
               alt: 'पाहणी स्थळ ४',
               caption: 'प्रभाग क्र. ४ पाहणी',
               showCaption: true,
@@ -2892,7 +2972,9 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
             height: 92,
             ...baseStyle(),
             image: {
-              src: SAMPLE_PHOTOS.reviewMeetingLarge,
+              src: '',
+              isPlaceholder: true,
+              placeholderLabel: 'क्रीडा स्पर्धा पुरस्कार वितरण फोटो',
               alt: 'क्रीडा स्पर्धा पुरस्कार वितरण',
               caption: 'स्पर्धेतील विजेत्या खेळाडूंचा मान्यवरांच्या हस्ते गौरव करण्यात आला.',
               showCaption: true,
@@ -2977,10 +3059,12 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
               bylineStyle: S.byline(),
               bodyStyle: S.body(8.4),
               insetImage: {
-                src: SAMPLE_PHOTOS.coastalAction,
+                src: '',
+                isPlaceholder: true,
+                placeholderLabel: 'शालेय मैदानी स्पर्धा सराव फोटो',
                 caption: 'मैदानी स्पर्धा सराव',
                 position: 'top-left',
-                widthPct: 50,
+                widthPct: 45,
                 heightMm: 48,
                 fit: 'cover',
               },
@@ -3078,10 +3162,12 @@ export const NEWSPAPER_TEMPLATES: PageTemplateDefinition[] = [
               bylineStyle: S.byline(),
               bodyStyle: S.body(8.5),
               insetImage: {
-                src: SAMPLE_PHOTOS.inspectionWarehouse,
+                src: '',
+                isPlaceholder: true,
+                placeholderLabel: 'साठवणूक व बाजार केंद्र फोटो',
                 caption: 'साठवणूक व बाजार केंद्र',
                 position: 'top-left',
-                widthPct: 35,
+                widthPct: 38,
                 heightMm: 52,
                 fit: 'cover',
               },

@@ -10,7 +10,9 @@ import {
   Eye,
   Grid,
   Lock,
+  Magnet,
   Maximize2,
+  Rows3,
   Ruler,
   Sparkles,
   Trash2,
@@ -56,6 +58,7 @@ interface NewspaperCanvasProps {
   onSelectElement: (id: string | null) => void;
   onStartEdit: (id: string | null) => void;
   onUpdateElement: (el: NewspaperElement, recordHistory?: boolean) => void;
+  onUpdatePage?: (page: NewspaperPage, recordHistory?: boolean) => void;
   onCommitHistory: () => void;
   onDuplicateElement: (id: string) => void;
   onDeleteElement: (id: string) => void;
@@ -94,6 +97,7 @@ export const NewspaperCanvas: React.FC<NewspaperCanvasProps> = ({
   onSelectElement,
   onStartEdit,
   onUpdateElement,
+  onUpdatePage,
   onCommitHistory,
   onDuplicateElement,
   onDeleteElement,
@@ -161,6 +165,19 @@ export const NewspaperCanvas: React.FC<NewspaperCanvasProps> = ({
     onZoomChange(next);
   };
 
+  const baselineStepMm = Math.max(2, page.baselineGridMm ?? 4.23);
+  const snapEnabled = page.snapToGrid !== false;
+  const showBaselineGrid = Boolean(page.showBaselineGrid);
+
+  const baselineLinesMm = useMemo(() => {
+    const lines: number[] = [];
+    const maxY = heightMm - page.marginsMm.bottom;
+    for (let y = page.marginsMm.top + baselineStepMm; y < maxY; y += baselineStepMm) {
+      lines.push(roundMm(y));
+    }
+    return lines;
+  }, [heightMm, page.marginsMm.top, page.marginsMm.bottom, baselineStepMm]);
+
   // Global pointer drag/resize handlers
   useEffect(() => {
     const handlePointerMove = (e: PointerEvent) => {
@@ -176,64 +193,74 @@ export const NewspaperCanvas: React.FC<NewspaperCanvasProps> = ({
       if (drag.mode === 'move') {
         let nextX = drag.el.x + dxMm;
         let nextY = drag.el.y + dyMm;
-
-        // Smart snap against margins, column edges, page center, and sibling elements
-        const threshold = 1.4;
         const guides: SnapGuide[] = [];
-        const xTargets = [
-          page.marginsMm.left,
-          widthMm - page.marginsMm.right,
-          widthMm / 2,
-          ...columns.flatMap((c) => [c.x, c.x + c.width]),
-        ];
-        const yTargets = [page.marginsMm.top, heightMm - page.marginsMm.bottom, heightMm / 2];
 
-        for (const other of page.elements) {
-          if (other.id === drag.el.id) continue;
-          xTargets.push(other.x, other.x + other.width, other.x + other.width / 2);
-          yTargets.push(other.y, other.y + other.height, other.y + other.height / 2);
-        }
+        if (snapEnabled) {
+          // Smart snap against margins, column edges, baseline grid, page center, and sibling elements
+          const threshold = 1.4;
+          const xTargets = [
+            page.marginsMm.left,
+            widthMm - page.marginsMm.right,
+            widthMm / 2,
+            ...columns.flatMap((c) => [c.x, c.x + c.width]),
+          ];
+          const yTargets = [page.marginsMm.top, heightMm - page.marginsMm.bottom, heightMm / 2];
 
-        // Snap left, right, or center X
-        let snappedX = false;
-        for (const tx of xTargets) {
-          if (Math.abs(nextX - tx) < threshold) {
-            nextX = tx;
-            guides.push({ axis: 'x', posMm: tx });
-            snappedX = true;
-            break;
+          for (const other of page.elements) {
+            if (other.id === drag.el.id) continue;
+            xTargets.push(other.x, other.x + other.width, other.x + other.width / 2);
+            yTargets.push(other.y, other.y + other.height, other.y + other.height / 2);
           }
-          if (Math.abs(nextX + drag.el.width - tx) < threshold) {
-            nextX = tx - drag.el.width;
-            guides.push({ axis: 'x', posMm: tx });
-            snappedX = true;
-            break;
-          }
-          if (Math.abs(nextX + drag.el.width / 2 - tx) < threshold) {
-            nextX = tx - drag.el.width / 2;
-            guides.push({ axis: 'x', posMm: tx });
-            snappedX = true;
-            break;
-          }
-        }
-        void snappedX;
 
-        // Snap top, bottom, or center Y
-        for (const ty of yTargets) {
-          if (Math.abs(nextY - ty) < threshold) {
-            nextY = ty;
-            guides.push({ axis: 'y', posMm: ty });
-            break;
+          // Snap left, right, or center X
+          for (const tx of xTargets) {
+            if (Math.abs(nextX - tx) < threshold) {
+              nextX = tx;
+              guides.push({ axis: 'x', posMm: tx });
+              break;
+            }
+            if (Math.abs(nextX + drag.el.width - tx) < threshold) {
+              nextX = tx - drag.el.width;
+              guides.push({ axis: 'x', posMm: tx });
+              break;
+            }
+            if (Math.abs(nextX + drag.el.width / 2 - tx) < threshold) {
+              nextX = tx - drag.el.width / 2;
+              guides.push({ axis: 'x', posMm: tx });
+              break;
+            }
           }
-          if (Math.abs(nextY + drag.el.height - ty) < threshold) {
-            nextY = ty - drag.el.height;
-            guides.push({ axis: 'y', posMm: ty });
-            break;
+
+          // Snap top, bottom, or center Y to page/siblings first, then baseline grid
+          let snappedY = false;
+          for (const ty of yTargets) {
+            if (Math.abs(nextY - ty) < threshold) {
+              nextY = ty;
+              guides.push({ axis: 'y', posMm: ty });
+              snappedY = true;
+              break;
+            }
+            if (Math.abs(nextY + drag.el.height - ty) < threshold) {
+              nextY = ty - drag.el.height;
+              guides.push({ axis: 'y', posMm: ty });
+              snappedY = true;
+              break;
+            }
+            if (Math.abs(nextY + drag.el.height / 2 - ty) < threshold) {
+              nextY = ty - drag.el.height / 2;
+              guides.push({ axis: 'y', posMm: ty });
+              snappedY = true;
+              break;
+            }
           }
-          if (Math.abs(nextY + drag.el.height / 2 - ty) < threshold) {
-            nextY = ty - drag.el.height / 2;
-            guides.push({ axis: 'y', posMm: ty });
-            break;
+
+          if (!snappedY) {
+            const k = Math.round((nextY - page.marginsMm.top) / baselineStepMm);
+            const baselineY = page.marginsMm.top + k * baselineStepMm;
+            if (Math.abs(nextY - baselineY) < 1.05) {
+              nextY = baselineY;
+              guides.push({ axis: 'y', posMm: baselineY });
+            }
           }
         }
 
@@ -251,6 +278,7 @@ export const NewspaperCanvas: React.FC<NewspaperCanvasProps> = ({
         const minH = drag.el.type === 'divider' ? 0.5 : 6;
         let { x, y, width, height } = drag.el;
         const h = drag.handle;
+        const guides: SnapGuide[] = [];
 
         if (h.includes('e')) {
           width = Math.max(minW, drag.el.width + dxMm);
@@ -269,6 +297,44 @@ export const NewspaperCanvas: React.FC<NewspaperCanvasProps> = ({
           height = newH;
         }
 
+        if (snapEnabled) {
+          const xTargets = [
+            page.marginsMm.left,
+            widthMm - page.marginsMm.right,
+            ...columns.flatMap((c) => [c.x, c.x + c.width]),
+          ];
+          if (h.includes('e')) {
+            const rightEdge = x + width;
+            for (const tx of xTargets) {
+              if (Math.abs(rightEdge - tx) < 1.2) {
+                width = Math.max(minW, tx - x);
+                guides.push({ axis: 'x', posMm: tx });
+                break;
+              }
+            }
+          }
+          if (h.includes('w')) {
+            for (const tx of xTargets) {
+              if (Math.abs(x - tx) < 1.2) {
+                const diff = x - tx;
+                x = tx;
+                width = Math.max(minW, width + diff);
+                guides.push({ axis: 'x', posMm: tx });
+                break;
+              }
+            }
+          }
+          if (h.includes('s')) {
+            const bottomEdge = y + height;
+            const k = Math.round((bottomEdge - page.marginsMm.top) / baselineStepMm);
+            const baselineY = page.marginsMm.top + k * baselineStepMm;
+            if (Math.abs(bottomEdge - baselineY) < 1.0) {
+              height = Math.max(minH, baselineY - y);
+              guides.push({ axis: 'y', posMm: baselineY });
+            }
+          }
+        }
+
         // Preserve aspect ratio on corner resize if image aspectLocked
         if (
           drag.el.type === 'image' &&
@@ -280,6 +346,7 @@ export const NewspaperCanvas: React.FC<NewspaperCanvasProps> = ({
           height = width / ratio;
         }
 
+        setSnapGuides(guides);
         onUpdateElement(
           {
             ...drag.el,
@@ -310,7 +377,18 @@ export const NewspaperCanvas: React.FC<NewspaperCanvasProps> = ({
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
     };
-  }, [mmPx, page.elements, page.marginsMm, columns, widthMm, heightMm, onUpdateElement, onCommitHistory]);
+  }, [
+    mmPx,
+    page.elements,
+    page.marginsMm,
+    columns,
+    widthMm,
+    heightMm,
+    snapEnabled,
+    baselineStepMm,
+    onUpdateElement,
+    onCommitHistory,
+  ]);
 
   const startMove = (e: React.PointerEvent, el: NewspaperElement) => {
     if (previewMode || editingElementId === el.id) return;
@@ -416,6 +494,38 @@ export const NewspaperCanvas: React.FC<NewspaperCanvasProps> = ({
             <Grid className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Guides</span>
           </button>
+          {onUpdatePage && (
+            <>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdatePage({ ...page, showBaselineGrid: !showBaselineGrid }, false)
+                }
+                className={`px-2 py-1 rounded text-xs font-medium flex items-center gap-1 border transition-colors whitespace-nowrap ${
+                  showBaselineGrid && !previewMode
+                    ? 'bg-blue-700 text-white border-blue-700'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                }`}
+                title={`Baseline Grid (${baselineStepMm}mm)`}
+              >
+                <Rows3 className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">Baseline</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onUpdatePage({ ...page, snapToGrid: !snapEnabled }, false)}
+                className={`px-2 py-1 rounded text-xs font-medium flex items-center gap-1 border transition-colors whitespace-nowrap ${
+                  snapEnabled && !previewMode
+                    ? 'bg-amber-600 text-white border-amber-600'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                }`}
+                title="Snap to Column & Baseline Grid"
+              >
+                <Magnet className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">Snap</span>
+              </button>
+            </>
+          )}
           <button
             type="button"
             onClick={onTogglePreview}
@@ -653,6 +763,23 @@ export const NewspaperCanvas: React.FC<NewspaperCanvasProps> = ({
                         height: (heightMm - page.marginsMm.top - page.marginsMm.bottom) * MM_TO_PX,
                       }}
                       className="absolute bg-cyan-500/[0.03] border-x border-cyan-500/20"
+                    />
+                  ))}
+                </div>
+              )}
+
+              {/* Baseline Grid Overlay */}
+              {showBaselineGrid && !previewMode && (
+                <div className="absolute inset-0 pointer-events-none z-0">
+                  {baselineLinesMm.map((yMm) => (
+                    <div
+                      key={yMm}
+                      style={{
+                        left: page.marginsMm.left * MM_TO_PX,
+                        width: (widthMm - page.marginsMm.left - page.marginsMm.right) * MM_TO_PX,
+                        top: yMm * MM_TO_PX,
+                      }}
+                      className="absolute h-px bg-blue-500/15"
                     />
                   ))}
                 </div>

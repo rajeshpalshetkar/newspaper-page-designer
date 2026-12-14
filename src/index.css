@@ -59,11 +59,39 @@
   background: rgba(100, 116, 139, 0.48);
 }
 
-/* Newspaper column rule rendering helper */
+/* Newspaper column rule & Devanagari justification rules */
 .newspaper-columns {
   column-fill: auto;
   overflow-wrap: break-word;
   word-break: normal;
+  letter-spacing: 0;
+  font-kerning: normal;
+  font-variant-ligatures: normal;
+}
+
+.newspaper-body-prose {
+  letter-spacing: 0;
+  font-kerning: normal;
+  font-variant-ligatures: normal;
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.newspaper-body-prose p {
+  margin: 0;
+  orphans: 2;
+  widows: 2;
+}
+
+.newspaper-body-prose.is-justified p {
+  text-align: justify;
+  text-align-last: left;
+  text-justify: inter-word;
+}
+
+.newspaper-headline-keep {
+  break-after: avoid;
+  page-break-after: avoid;
 }
 
 /* Clean outline suppression during offscreen export */

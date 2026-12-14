@@ -1,4 +1,4 @@
-import type { NewsCategory, NewsLengthVariant } from '../types/newspaper';
+import type { NewsBoxFormat, NewsCategory, NewsLengthVariant } from '../types/newspaper';
 
 export type NewsAiAction =
   | 'generate-article'
@@ -17,6 +17,7 @@ export interface NewsAiRequest {
   language: 'Marathi' | 'Hindi' | 'English';
   category: NewsCategory;
   lengthVariant: NewsLengthVariant;
+  boxFormat?: NewsBoxFormat;
   topic?: string;
   headline?: string;
   subheadline?: string;

@@ -106,6 +106,13 @@ async function startServer() {
         ? body.lengthVariant
         : 'medium';
 
+    const boxFormat =
+      body.boxFormat === 'fact-box' ||
+      body.boxFormat === 'public-info' ||
+      body.boxFormat === 'district-brief'
+        ? body.boxFormat
+        : 'standard';
+
     const topic = typeof body.topic === 'string' ? body.topic.trim().slice(0, 500) : '';
     const currentHeadline =
       typeof body.headline === 'string' ? body.headline.trim().slice(0, 300) : '';
@@ -125,10 +132,19 @@ async function startServer() {
 
     const wordGuide =
       lengthVariant === 'short'
-        ? '65 to 95 words (compact newspaper brief for smaller boxes)'
+        ? '100 to 150 words (compact newspaper brief for smaller boxes)'
         : lengthVariant === 'long'
-          ? '220 to 320 words across 3-4 clear paragraphs (detailed newspaper story)'
-          : '130 to 180 words across 2-3 clear paragraphs (standard newspaper report)';
+          ? '400 to 600 words across 4-5 clear structured paragraphs (detailed newspaper story)'
+          : '200 to 300 words across 2-3 clear paragraphs (standard newspaper report)';
+
+    const formatInstruction =
+      boxFormat === 'fact-box'
+        ? 'Format as a structured newspaper Fact Box with concise bullet points ("• ") summarizing key verified civic checkpoints without inventing numbers.'
+        : boxFormat === 'public-info'
+          ? 'Format as a Public Information / Citizen Advisory Box with clear actionable points and "[अधिकृत तपशील तपासा]" where department contact details belong.'
+          : boxFormat === 'district-brief'
+            ? 'Format as a District News Brief round-up covering 2-3 concise local updates separated cleanly into short paragraphs.'
+            : 'Format as standard multi-paragraph broadsheet newspaper prose.';
 
     const todayIso = new Date().toISOString().slice(0, 10);
 
@@ -148,6 +164,7 @@ async function startServer() {
         `Draft an editorial sample news article in ${language}.`,
         `Category: ${category}`,
         `Target body length: ${wordGuide}`,
+        `Format guidance: ${formatInstruction}`,
         topic ? `Editor brief / focus area: ${topic}` : `Focus: General ${category} public-interest layout draft`,
         existingHeadlines.length > 0
           ? `Avoid duplicating these existing headlines:\n- ${existingHeadlines.join('\n- ')}`
@@ -192,7 +209,7 @@ async function startServer() {
         .join('\n\n');
     } else {
       taskPrompt = [
-        `Summarize and tighten this ${language} newspaper article into a concise 60-90 word brief suitable for a compact news box, preserving core facts without dropping attribution.`,
+        `Summarize and tighten this ${language} newspaper article into a concise 100-140 word brief suitable for a compact news box, preserving core facts without dropping attribution.`,
         `Headline: ${currentHeadline}`,
         currentSubheadline ? `Subheadline: ${currentSubheadline}` : '',
         `Existing article:\n${currentBody}`,
@@ -275,7 +292,7 @@ async function startServer() {
       ghostscriptAvailable: gs.available,
       ghostscriptVersion: gs.version,
       capabilities: gs.available
-        ? ['cmyk-conversion', 'prepress-300dpi', 'pdfx-compatibility', 'font-embedding']
+        ? ['cmyk-conversion', 'prepress-300dpi', 'font-embedding']
         : [],
     });
   });

@@ -20,7 +20,7 @@ import {
 } from './services/storage';
 import { MM_TO_PX, createId, getPageDimensionsMm } from './utils/dimensions';
 import { resolveProjectArticleFlows } from './utils/textFlow';
-import { SAMPLE_PHOTOS } from './utils/samplePhotos';
+import { computeAspectRatioLabel } from './utils/samplePhotos';
 import { TopToolbar } from './components/TopToolbar';
 import { LeftSidebar } from './components/LeftSidebar';
 import { NewspaperCanvas } from './components/NewspaperCanvas';
@@ -85,7 +85,12 @@ export function App() {
 
   // Offscreen export rendering bridge
   const exportStageRef = useRef<HTMLDivElement>(null);
-  const [exportRenderPage, setExportRenderPage] = useState<NewspaperPage | null>(null);
+  const [exportRenderState, setExportRenderState] = useState<{
+    page: NewspaperPage;
+    layerMode: 'all' | 'text-only';
+    seq: number;
+  } | null>(null);
+  const exportSeqRef = useRef<number>(0);
   const exportResolveRef = useRef<((el: HTMLElement) => void) | null>(null);
 
   const refreshSummaries = useCallback(async () => {
@@ -171,9 +176,9 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [project, hydrated, refreshSummaries]);
 
-  // Resolve export stage Promise after React renders exportRenderPage
+  // Resolve export stage Promise after React renders exportRenderState
   useEffect(() => {
-    if (exportRenderPage && exportStageRef.current && exportResolveRef.current) {
+    if (exportRenderState && exportStageRef.current && exportResolveRef.current) {
       const resolve = exportResolveRef.current;
       exportResolveRef.current = null;
       requestAnimationFrame(() => {
@@ -182,14 +187,18 @@ export function App() {
         }
       });
     }
-  }, [exportRenderPage]);
+  }, [exportRenderState]);
 
-  const renderPageForPdf = useCallback((page: NewspaperPage): Promise<HTMLElement> => {
-    return new Promise((resolve) => {
-      exportResolveRef.current = resolve;
-      setExportRenderPage(page);
-    });
-  }, []);
+  const renderPageForPdf = useCallback(
+    (page: NewspaperPage, layerMode: 'all' | 'text-only' = 'all'): Promise<HTMLElement> => {
+      return new Promise((resolve) => {
+        exportResolveRef.current = resolve;
+        exportSeqRef.current += 1;
+        setExportRenderState({ page, layerMode, seq: exportSeqRef.current });
+      });
+    },
+    []
+  );
 
   const activePage = useMemo(
     () => project.pages.find((p) => p.id === activePageId) || project.pages[0],
@@ -388,13 +397,25 @@ export function App() {
           borderStyle: 'none',
           borderRadiusMm: 0,
           article: {
+            category: 'महाराष्ट्र',
             headline: 'नवीन बातमीचा ठळक मथळा येथे लिहा',
-            byline: 'प्रतिनिधी · मुंबई',
+            subheadline: 'प्रमुख मुद्दे स्पष्ट करणारा संक्षिप्त उपमथळा',
+            dateline: 'मुंबई :',
+            byline: 'प्रतिनिधी',
+            source: '',
+            showCategory: true,
+            showSubheadline: true,
+            showDateline: true,
+            showByline: true,
+            showSource: false,
+            paragraphSpacingBeforePt: 0,
+            paragraphSpacingAfterPt: 2.2,
+            firstLineIndentMm: 0,
             body:
               'संबंधित विभागाने दिलेल्या माहितीनुसार, गेल्या काही आठवड्यांपासून प्रलंबित असलेल्या नागरी सुविधांच्या कामांचा सविस्तर आढावा या बैठकीत घेण्यात आला. रस्ते, पाणीपुरवठा, स्वच्छता आणि सार्वजनिक सुरक्षेच्या दृष्टीने तातडीने उपाययोजना राबविण्याचे ठरविण्यात आले आहे.\n' +
               'नागरिकांनी केलेल्या तक्रारींचे निवारण निर्धारित मुदतीत व्हावे, यासाठी स्वतंत्र समन्वय अधिकारी नेमण्यात आला आहे. डबल-क्लिक करून थेट मजकूर संपादित करा किंवा उजव्या पॅनेलमधून स्तंभ संख्या व फॉन्ट बदला.',
             columns: 2,
-            columnGapMm: 3.5,
+            columnGapMm: 4,
             columnRule: true,
             columnRuleColor: '#cbd5e1',
             headlineStyle: {
@@ -510,8 +531,11 @@ export function App() {
           borderStyle: 'none',
           borderRadiusMm: 0,
           image: {
-            src: uploadedImage?.src || SAMPLE_PHOTOS.civicMeeting,
-            alt: uploadedImage?.name || 'नमुना छायाचित्र',
+            src: uploadedImage?.src || '',
+            isPlaceholder: !uploadedImage,
+            placeholderLabel: uploadedImage ? uploadedImage.name : 'नवीन छायाचित्र जागा',
+            aspectRatioLabel: computeAspectRatioLabel(90, 65),
+            alt: uploadedImage?.name || 'संपादकीय छायाचित्र जागा',
             caption: 'छायाचित्र वर्णन येथे लिहा.',
             showCaption: true,
             fit: 'cover',
@@ -782,6 +806,7 @@ export function App() {
               image: {
                 ...target.image!,
                 src: dataUrl,
+                isPlaceholder: false,
                 assetId,
                 naturalWidth: img.naturalWidth,
                 naturalHeight: img.naturalHeight,
@@ -1192,6 +1217,7 @@ export function App() {
           onSelectElement={setSelectedElementId}
           onStartEdit={setEditingElementId}
           onUpdateElement={handleUpdateElement}
+          onUpdatePage={handleUpdatePage}
           onCommitHistory={commitDeferredHistory}
           onDuplicateElement={handleDuplicateElement}
           onDeleteElement={handleDeleteElement}
@@ -1211,6 +1237,15 @@ export function App() {
             flowMap={flowMap}
             onUpdateElement={handleUpdateElement}
             onUpdatePage={handleUpdatePage}
+            onUpdateAllPages={(updater) =>
+              applyProjectChange(
+                (prev) => ({
+                  ...prev,
+                  pages: updater(prev.pages),
+                }),
+                true
+              )
+            }
             onChangePageSize={handleChangePageSize}
             onDuplicateElement={handleDuplicateElement}
             onDeleteElement={handleDeleteElement}
@@ -1418,13 +1453,13 @@ export function App() {
           }}
           onClose={() => {
             setShowPdfModal(false);
-            setExportRenderPage(null);
+            setExportRenderState(null);
           }}
         />
       )}
 
-      {/* Offscreen 1:1 Print Stage for Pixel-Perfect High-DPI PDF Capture */}
-      {exportRenderPage && (
+      {/* Offscreen 1:1 Print Stage for Pixel-Perfect High-DPI Hybrid PDF Capture */}
+      {exportRenderState && (
         <div
           aria-hidden="true"
           style={{
@@ -1441,11 +1476,14 @@ export function App() {
             style={{
               width: exportDims.widthMm * MM_TO_PX,
               height: exportDims.heightMm * MM_TO_PX,
-              backgroundColor: exportRenderPage.backgroundColor || '#ffffff',
+              backgroundColor:
+                exportRenderState.layerMode === 'text-only'
+                  ? 'transparent'
+                  : exportRenderState.page.backgroundColor || '#ffffff',
               overflow: 'hidden',
             }}
           >
-            {[...exportRenderPage.elements]
+            {[...exportRenderState.page.elements]
               .sort((a, b) => a.zIndex - b.zIndex)
               .map((el) => (
                 <div
@@ -1462,6 +1500,7 @@ export function App() {
                   <ElementRenderer
                     element={el}
                     flowResult={el.type === 'article' ? flowMap.get(el.id) : undefined}
+                    exportLayerMode={exportRenderState.layerMode}
                   />
                 </div>
               ))}

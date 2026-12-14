@@ -1,41 +1,110 @@
 import React, { useEffect, useState } from 'react';
 import type { NewspaperElement, TextStyle } from '../types/newspaper';
-import type { ArticleFlowResult } from '../utils/textFlow';
+import { computeArticleTextFlow, type ArticleFlowResult } from '../utils/textFlow';
 import { MM_TO_PX, PT_TO_PX } from '../utils/dimensions';
-import { getDefaultImageForLabel } from '../utils/samplePhotos';
+import {
+  computeAspectRatioLabel,
+  createEditorialPlaceholderLabel,
+  isPlaceholderImageSrc,
+} from '../utils/samplePhotos';
 
 interface ElementRendererProps {
   element: NewspaperElement;
   flowResult?: ArticleFlowResult;
   isInteractive?: boolean;
   isEditing?: boolean;
+  exportLayerMode?: 'all' | 'text-only';
   onStartEdit?: () => void;
   onEndEdit?: () => void;
   onChangeElement?: (updated: NewspaperElement) => void;
 }
 
-function textStyleToCss(style: TextStyle): React.CSSProperties {
+function textStyleToCss(style: TextStyle, overrideAlign?: TextStyle['align']): React.CSSProperties {
+  const align = overrideAlign ?? style.align;
   return {
     fontFamily: `"${style.fontFamily}", "Noto Sans Devanagari", sans-serif`,
     fontSize: `${style.fontSizePt * PT_TO_PX}px`,
     fontWeight: style.fontWeight,
     lineHeight: style.lineHeight,
-    textAlign: style.align,
+    textAlign: align,
+    ...(align === 'justify'
+      ? {
+          textAlignLast: 'left',
+          textJustify: 'inter-word',
+        }
+      : {}),
+    letterSpacing: '0px',
     color: style.color,
   };
 }
+
+function splitNonEmptyParagraphs(raw: string): string[] {
+  return (raw || '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+}
+
+interface EditorialPlaceholderBoxProps {
+  label: string;
+  widthMm: number;
+  heightMm: number;
+  aspectRatioLabel?: string;
+  textOnly?: boolean;
+}
+
+const EditorialPlaceholderBox: React.FC<EditorialPlaceholderBoxProps> = ({
+  label,
+  widthMm,
+  heightMm,
+  aspectRatioLabel,
+  textOnly = false,
+}) => {
+  const ratio = aspectRatioLabel || computeAspectRatioLabel(widthMm, heightMm);
+  const compact = widthMm < 58 || heightMm < 36;
+  return (
+    <div
+      data-pdf-rect="placeholder-box"
+      className="w-full h-full flex flex-col items-center justify-center text-center px-2 py-1.5 select-none"
+      style={{
+        backgroundColor: textOnly ? 'transparent' : '#f8fafc',
+        border: textOnly ? '1px dashed transparent' : '1px dashed #94a3b8',
+      }}
+    >
+      {!compact && (
+        <div
+          className="mb-1 px-1.5 py-0.5 rounded text-[9px] font-bold tracking-wide uppercase font-ui-mono"
+          style={{
+            backgroundColor: textOnly ? 'transparent' : '#e2e8f0',
+            color: '#334155',
+          }}
+        >
+          PHOTO SLOT · {ratio}
+        </div>
+      )}
+      <div className="font-dev-sans font-bold text-[10.5px] leading-snug text-slate-800 line-clamp-2">
+        {label}
+      </div>
+      <div className="font-ui-mono text-[9.5px] font-semibold text-slate-600 mt-0.5 tabular-nums">
+        {Math.round(widthMm)}×{Math.round(heightMm)} mm{compact ? ` · ${ratio}` : ' · फोटो अपलोड करा'}
+      </div>
+    </div>
+  );
+};
 
 export const ElementRenderer: React.FC<ElementRendererProps> = ({
   element,
   flowResult,
   isInteractive = false,
   isEditing = false,
+  exportLayerMode = 'all',
   onStartEdit,
   onEndEdit,
   onChangeElement,
 }) => {
   const [imgError, setImgError] = useState(false);
   const [insetImgError, setInsetImgError] = useState(false);
+  const textOnly = exportLayerMode === 'text-only';
 
   const imageUrl = element.image?.src;
   const insetUrl = element.article?.insetImage?.src;
@@ -52,10 +121,14 @@ export const ElementRenderer: React.FC<ElementRendererProps> = ({
     width: '100%',
     height: '100%',
     padding: `${element.paddingMm * MM_TO_PX}px`,
-    backgroundColor: element.backgroundColor === 'transparent' ? 'transparent' : element.backgroundColor,
+    backgroundColor: textOnly
+      ? 'transparent'
+      : element.backgroundColor === 'transparent'
+        ? 'transparent'
+        : element.backgroundColor,
     borderWidth: element.borderStyle === 'none' ? 0 : `${element.borderWidth}px`,
     borderStyle: element.borderStyle === 'none' ? 'none' : element.borderStyle,
-    borderColor: element.borderColor,
+    borderColor: textOnly ? 'transparent' : element.borderColor,
     borderRadius: `${element.borderRadiusMm * MM_TO_PX}px`,
     overflow: 'hidden',
     position: 'relative',
@@ -139,8 +212,10 @@ export const ElementRenderer: React.FC<ElementRendererProps> = ({
         </div>
 
         <div
+          data-pdf-rect="masthead-bar"
+          data-pdf-bg={m.barBackgroundColor}
           style={{
-            backgroundColor: m.barBackgroundColor,
+            backgroundColor: textOnly ? 'transparent' : m.barBackgroundColor,
             color: m.barTextColor,
             ...textStyleToCss(m.metaStyle),
           }}
@@ -194,12 +269,22 @@ export const ElementRenderer: React.FC<ElementRendererProps> = ({
       <div
         style={{
           ...containerStyle,
-          borderBottom: rh.showBottomRule ? '1.5px solid #111111' : 'none',
+          borderBottom:
+            rh.showBottomRule && !textOnly
+              ? '1.5px solid #111111'
+              : rh.showBottomRule && textOnly
+                ? '1.5px solid transparent'
+                : 'none',
         }}
         className="flex items-center justify-between pb-1"
       >
         <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-full bg-neutral-900 text-white flex items-center justify-center font-bold text-sm tabular-nums shrink-0">
+          <div
+            data-pdf-rect="rh-circle"
+            data-pdf-bg="#171717"
+            style={{ backgroundColor: textOnly ? 'transparent' : '#171717' }}
+            className="w-7 h-7 rounded-full text-white flex items-center justify-center font-bold text-sm tabular-nums shrink-0"
+          >
             {isEditing && onChangeElement ? (
               <input
                 type="text"
@@ -216,7 +301,12 @@ export const ElementRenderer: React.FC<ElementRendererProps> = ({
               rh.pageNumberText
             )}
           </div>
-          <div className="bg-neutral-900 text-white px-3 py-1 font-dev-serif font-extrabold text-[15px] tracking-tight leading-none">
+          <div
+            data-pdf-rect="rh-title"
+            data-pdf-bg="#171717"
+            style={{ backgroundColor: textOnly ? 'transparent' : '#171717' }}
+            className="text-white px-3 py-1 font-dev-serif font-extrabold text-[15px] tracking-tight leading-none"
+          >
             {isEditing && onChangeElement ? (
               <input
                 type="text"
@@ -307,17 +397,181 @@ export const ElementRenderer: React.FC<ElementRendererProps> = ({
   if (element.type === 'article' && element.article) {
     const a = element.article;
     const isLinkedChain = Boolean(a.linkedToId || a.continuedFromId);
-    const displayBody = isLinkedChain && flowResult ? flowResult.visibleText : a.body;
-    const hasOverflow = flowResult ? flowResult.hasOverflow && !a.linkedToId : false;
+    const effectiveFlow =
+      flowResult ?? (a.insetImage && a.insetImage.position !== 'top-full' ? computeArticleTextFlow(element) : undefined);
+
+    const displayBody = isLinkedChain && effectiveFlow ? effectiveFlow.visibleText : a.body;
+    const hasOverflow = effectiveFlow ? effectiveFlow.hasOverflow && !a.linkedToId : false;
+
+    const innerW = Math.max(24, element.width - element.paddingMm * 2);
+    // Preserve full newspaper justification across all column widths with proper Unicode/Devanagari shaping
+    const resolvedBodyAlign: TextStyle['align'] = a.bodyStyle.align || 'justify';
+    const paraBeforePt = a.paragraphSpacingBeforePt ?? 0;
+    const paraAfterPt = a.paragraphSpacingAfterPt ?? 2.2;
+    const firstIndentMm = a.firstLineIndentMm ?? 0;
+
+    const showCategory = Boolean(a.category?.trim()) && a.showCategory !== false;
+    const showSubheadline = Boolean(a.subheadline?.trim()) && a.showSubheadline !== false;
+    const showDateline = Boolean(a.dateline?.trim()) && a.showDateline !== false;
+    const showByline = Boolean(a.byline?.trim()) && a.showByline !== false;
+    const showSource = Boolean(a.source?.trim()) && a.showSource !== false;
 
     const inset = a.insetImage;
-    const insetSrc = inset
-      ? !insetImgError && inset.src
-        ? inset.src
-        : getDefaultImageForLabel(inset.caption || element.label || a.headline)
-      : '';
-    const insetWidthPx = inset ? ((element.width - element.paddingMm * 2) * MM_TO_PX * inset.widthPct) / 100 : 0;
+    const insetIsPlaceholder = Boolean(
+      inset && (insetImgError || inset.isPlaceholder || isPlaceholderImageSrc(inset.src))
+    );
+    const insetClampedPct = inset ? Math.min(50, Math.max(32, inset.widthPct)) : 44;
+    const insetWidthMm = inset
+      ? inset.position === 'top-full'
+        ? innerW
+        : (innerW * insetClampedPct) / 100
+      : 0;
     const insetHeightPx = inset ? inset.heightMm * MM_TO_PX : 0;
+
+    // Non-overlapping upper/lower text slices when insetImage sits beside intro text
+    const useSideSplit = Boolean(inset && inset.position !== 'top-full');
+    const upperText = useSideSplit ? effectiveFlow?.upperText || '' : '';
+    const lowerText = useSideSplit
+      ? isLinkedChain
+        ? effectiveFlow?.lowerText || ''
+        : effectiveFlow?.lowerText ?? ''
+      : displayBody;
+
+    const renderProseParagraphs = (rawText: string, includeLeadPrefix: boolean) => {
+      const paras = splitNonEmptyParagraphs(rawText);
+      const leadBylineInline =
+        includeLeadPrefix && showByline && !a.headline && a.byline
+          ? a.byline.trim()
+          : '';
+      const leadDatelineInline =
+        includeLeadPrefix && showDateline && a.dateline ? a.dateline.trim() : '';
+
+      if (paras.length === 0) {
+        if (!leadBylineInline && !leadDatelineInline) return null;
+        return (
+          <p style={{ marginTop: `${paraBeforePt}pt`, marginBottom: `${paraAfterPt}pt` }}>
+            {leadBylineInline && (
+              <span style={textStyleToCss(a.bylineStyle)} className="mr-1 font-bold">
+                {leadBylineInline}
+              </span>
+            )}
+            {leadDatelineInline && (
+              <span
+                style={textStyleToCss(a.datelineStyle ?? a.bylineStyle)}
+                className="mr-1 font-bold"
+              >
+                {leadDatelineInline}
+              </span>
+            )}
+          </p>
+        );
+      }
+
+      return paras.map((paraText, idx) => {
+        const isFirst = idx === 0;
+        const isLast = idx === paras.length - 1;
+        return (
+          <p
+            key={idx}
+            style={{
+              marginTop: idx === 0 ? '0pt' : `${paraBeforePt}pt`,
+              marginBottom: isLast ? '0pt' : `${paraAfterPt}pt`,
+              textIndent: firstIndentMm > 0 ? `${firstIndentMm * MM_TO_PX}px` : undefined,
+              textAlign: resolvedBodyAlign,
+              ...(resolvedBodyAlign === 'justify'
+                ? { textAlignLast: 'left', textJustify: 'inter-word' }
+                : {}),
+              orphans: 2,
+              widows: 2,
+            }}
+          >
+            {isFirst && leadBylineInline && (
+              <span style={textStyleToCss(a.bylineStyle)} className="mr-1 font-bold">
+                {leadBylineInline}{' '}
+              </span>
+            )}
+            {isFirst && leadDatelineInline && (
+              <span
+                style={textStyleToCss(a.datelineStyle ?? a.bylineStyle)}
+                className="mr-1 font-bold"
+              >
+                {leadDatelineInline}{' '}
+              </span>
+            )}
+            {paraText}
+          </p>
+        );
+      });
+    };
+
+    const renderInsetBox = () => {
+      if (!inset) return null;
+      const phLabel =
+        inset.placeholderLabel ||
+        createEditorialPlaceholderLabel(inset.caption || element.label || a.headline);
+      const showInsetCaption =
+        inset.showCaption !== false && Boolean(inset.caption?.trim() || inset.credit?.trim());
+      const insetCaptionLine = [
+        inset.caption?.trim(),
+        inset.credit?.trim() ? `छायाचित्र : ${inset.credit.trim()}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+
+      return (
+        <div className="flex flex-col shrink-0">
+          <div
+            data-pdf-rect={insetIsPlaceholder ? undefined : 'inset-frame'}
+            data-pdf-element-id={element.id}
+            style={{
+              height: `${insetHeightPx}px`,
+              backgroundColor: textOnly ? 'transparent' : '#f8fafc',
+              borderColor: textOnly ? 'transparent' : '#cbd5e1',
+            }}
+            className="w-full overflow-hidden border"
+          >
+            {insetIsPlaceholder ? (
+              <EditorialPlaceholderBox
+                label={phLabel}
+                widthMm={insetWidthMm}
+                heightMm={inset.heightMm}
+                aspectRatioLabel={inset.aspectRatioLabel}
+                textOnly={textOnly}
+              />
+            ) : (
+              <img
+                src={inset.src}
+                alt={inset.caption || 'बातमी छायाचित्र'}
+                referrerPolicy="no-referrer"
+                onError={() => setInsetImgError(true)}
+                style={{
+                  height: `${insetHeightPx}px`,
+                  objectFit: inset.fit,
+                  visibility: textOnly ? 'hidden' : 'visible',
+                }}
+                className="w-full block"
+              />
+            )}
+          </div>
+          {showInsetCaption && (
+            <div
+              style={
+                inset.captionStyle
+                  ? textStyleToCss(inset.captionStyle)
+                  : undefined
+              }
+              className="text-[9px] font-bold text-center text-neutral-800 mt-0.5 font-dev-sans leading-tight"
+            >
+              {insetCaptionLine}
+            </div>
+          )}
+        </div>
+      );
+    };
+
+    const insetCaptionActive = Boolean(
+      inset && inset.showCaption !== false && (inset.caption?.trim() || inset.credit?.trim())
+    );
 
     return (
       <div
@@ -326,7 +580,7 @@ export const ElementRenderer: React.FC<ElementRendererProps> = ({
         onDoubleClick={() => isInteractive && onStartEdit?.()}
       >
         {a.continuationInLabel && (
-          <div className="text-[10px] font-bold italic text-neutral-700 mb-0.5 font-dev-sans">
+          <div className="text-[10px] font-bold italic text-neutral-700 mb-0.5 font-dev-sans shrink-0">
             {a.continuationInLabel}
           </div>
         )}
@@ -374,78 +628,104 @@ export const ElementRenderer: React.FC<ElementRendererProps> = ({
           </div>
         ) : (
           <>
+            {showCategory && (
+              <div className="text-[9px] font-extrabold uppercase tracking-wide text-[#b91c1c] font-dev-sans mb-0.5 shrink-0 border-b border-slate-200 pb-0.5">
+                {a.category}
+              </div>
+            )}
             {a.headline && (
-              <div style={textStyleToCss(a.headlineStyle)} className="mb-1 break-words">
+              <div
+                style={textStyleToCss(a.headlineStyle)}
+                className="newspaper-headline-keep mb-1 break-words shrink-0"
+              >
                 {a.headline}
               </div>
             )}
-            {a.subheadline && (
-              <div style={textStyleToCss(a.subheadlineStyle)} className="mb-1 break-words">
+            {showSubheadline && (
+              <div
+                style={textStyleToCss(a.subheadlineStyle)}
+                className="newspaper-headline-keep mb-1 break-words shrink-0"
+              >
                 {a.subheadline}
               </div>
             )}
-            {inset && inset.position === 'top-full' && (
-              <div className="w-full mb-1.5 shrink-0">
-                <img
-                  src={insetSrc}
-                  alt={inset.caption || 'बातमी छायाचित्र'}
-                  referrerPolicy="no-referrer"
-                  onError={() => setInsetImgError(true)}
-                  style={{ height: `${insetHeightPx}px`, objectFit: inset.fit }}
-                  className="w-full block bg-slate-100"
-                />
-                {inset.caption && (
-                  <div className="text-[9.5px] font-bold text-center text-neutral-700 mt-0.5 font-dev-sans">
-                    {inset.caption}
-                  </div>
-                )}
+            {showByline && a.headline && (
+              <div
+                style={textStyleToCss(a.bylineStyle)}
+                className="mb-1 font-bold shrink-0"
+              >
+                {a.byline}
               </div>
             )}
 
-            <div
-              className="newspaper-columns flex-1 min-h-0"
-              style={{
-                columnCount: a.columns,
-                columnGap: `${a.columnGapMm * MM_TO_PX}px`,
-                columnRule: a.columnRule ? `1px solid ${a.columnRuleColor}` : 'none',
-                columnFill: isLinkedChain || hasOverflow ? 'auto' : 'balance',
-                ...textStyleToCss(a.bodyStyle),
-              }}
-            >
-              {inset && inset.position !== 'top-full' && (
-                <div
-                  style={{
-                    float: inset.position === 'top-right' ? 'right' : 'left',
-                    width: `${insetWidthPx}px`,
-                    marginRight: inset.position === 'top-right' ? 0 : '6px',
-                    marginLeft: inset.position === 'top-right' ? '6px' : 0,
-                    marginBottom: '4px',
-                    breakInside: 'avoid',
-                  }}
-                >
-                  <img
-                    src={insetSrc}
-                    alt={inset.caption || 'बातमी फोटो'}
-                    referrerPolicy="no-referrer"
-                    onError={() => setInsetImgError(true)}
-                    style={{ height: `${insetHeightPx}px`, objectFit: inset.fit }}
-                    className="w-full block bg-slate-100 border border-neutral-200"
-                  />
-                  {inset.caption && (
-                    <div className="text-[9px] font-bold text-center text-neutral-800 mt-0.5 font-dev-sans leading-tight">
-                      {inset.caption}
-                    </div>
-                  )}
-                </div>
-              )}
+            {inset && inset.position === 'top-full' && (
+              <div className="w-full mb-1.5 shrink-0">{renderInsetBox()}</div>
+            )}
 
-              {a.byline && (
-                <span style={textStyleToCss(a.bylineStyle)} className="mr-1 font-bold">
-                  {a.byline}{' '}
-                </span>
-              )}
-              <span className="whitespace-pre-wrap">{displayBody}</span>
-            </div>
+            {useSideSplit && inset ? (
+              <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                {/* Strict Non-Overlapping Side-by-Side Photo + Intro Text Row */}
+                <div
+                  className={`flex items-start gap-2 mb-1.5 shrink-0 ${
+                    inset.position === 'top-right' ? 'flex-row-reverse' : 'flex-row'
+                  }`}
+                >
+                  <div style={{ width: `${insetClampedPct}%` }} className="shrink-0">
+                    {renderInsetBox()}
+                  </div>
+                  <div
+                    className={`newspaper-body-prose flex-1 min-w-0 overflow-hidden ${
+                      resolvedBodyAlign === 'justify' ? 'is-justified' : ''
+                    }`}
+                    style={{
+                      maxHeight: `${insetHeightPx + (insetCaptionActive ? 16 : 2)}px`,
+                      ...textStyleToCss(a.bodyStyle, resolvedBodyAlign),
+                    }}
+                  >
+                    {renderProseParagraphs(upperText, true)}
+                  </div>
+                </div>
+
+                {/* Remaining Prose in Clean Multi-Column Grid Underneath */}
+                {lowerText && (
+                  <div
+                    className={`newspaper-columns newspaper-body-prose flex-1 min-h-0 overflow-hidden ${
+                      resolvedBodyAlign === 'justify' ? 'is-justified' : ''
+                    }`}
+                    style={{
+                      columnCount: a.columns,
+                      columnGap: `${a.columnGapMm * MM_TO_PX}px`,
+                      columnRule: a.columnRule ? `1px solid ${a.columnRuleColor}` : 'none',
+                      columnFill: isLinkedChain || hasOverflow ? 'auto' : 'balance',
+                      ...textStyleToCss(a.bodyStyle, resolvedBodyAlign),
+                    }}
+                  >
+                    {renderProseParagraphs(lowerText, !upperText.trim())}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div
+                className={`newspaper-columns newspaper-body-prose flex-1 min-h-0 overflow-hidden ${
+                  resolvedBodyAlign === 'justify' ? 'is-justified' : ''
+                }`}
+                style={{
+                  columnCount: a.columns,
+                  columnGap: `${a.columnGapMm * MM_TO_PX}px`,
+                  columnRule: a.columnRule ? `1px solid ${a.columnRuleColor}` : 'none',
+                  columnFill: isLinkedChain || hasOverflow ? 'auto' : 'balance',
+                  ...textStyleToCss(a.bodyStyle, resolvedBodyAlign),
+                }}
+              >
+                {renderProseParagraphs(displayBody, true)}
+              </div>
+            )}
+
+            {showSource && (
+              <div className="text-[8.5px] font-medium italic text-slate-600 font-dev-sans mt-0.5 text-right shrink-0">
+                {a.source}
+              </div>
+            )}
 
             {a.linkedToId && a.continuationOutLabel && (
               <div className="text-right text-[10px] font-bold italic text-neutral-800 mt-0.5 font-dev-sans shrink-0">
@@ -471,38 +751,56 @@ export const ElementRenderer: React.FC<ElementRendererProps> = ({
     const im = element.image;
     const captionH = im.showCaption ? 18 : 0;
     const box = im.crop.cropBox;
-    const resolvedSrc =
-      !imgError && im.src
-        ? im.src
-        : getDefaultImageForLabel(element.label || im.alt || im.caption);
+    const isPh = imgError || Boolean(im.isPlaceholder) || isPlaceholderImageSrc(im.src);
+    const innerW = Math.max(10, element.width - element.paddingMm * 2);
+    const innerH = Math.max(10, element.height - element.paddingMm * 2 - (im.showCaption ? 4.8 : 0));
+    const phLabel =
+      im.placeholderLabel ||
+      createEditorialPlaceholderLabel(im.caption || element.label || im.alt);
 
     return (
       <div style={containerStyle} className="flex flex-col">
         <div
-          className="relative w-full overflow-hidden bg-slate-100 flex-1 min-h-0"
-          style={{ height: `calc(100% - ${captionH}px)` }}
+          data-pdf-rect={isPh ? undefined : 'image-frame'}
+          data-pdf-element-id={element.id}
+          className="relative w-full overflow-hidden flex-1 min-h-0"
+          style={{
+            height: `calc(100% - ${captionH}px)`,
+            backgroundColor: textOnly ? 'transparent' : '#f8fafc',
+          }}
         >
-          <img
-            src={resolvedSrc}
-            alt={im.alt || 'वृत्तपत्र नमुना छायाचित्र'}
-            referrerPolicy="no-referrer"
-            onError={() => {
-              if (!imgError) setImgError(true);
-            }}
-            style={{
-              width: '100%',
-              height: '100%',
-              objectFit: im.fit,
-              objectPosition: `${im.crop.xPct}% ${im.crop.yPct}%`,
-              transform: `scale(${im.crop.zoom})`,
-              transformOrigin: `${im.crop.xPct}% ${im.crop.yPct}%`,
-              clipPath: box
-                ? `inset(${box.y * 100}% ${(1 - box.x - box.width) * 100}% ${(1 - box.y - box.height) * 100}% ${box.x * 100}%)`
-                : undefined,
-            }}
-            className="block select-none"
-            draggable={false}
-          />
+          {isPh ? (
+            <EditorialPlaceholderBox
+              label={phLabel}
+              widthMm={innerW}
+              heightMm={innerH}
+              aspectRatioLabel={im.aspectRatioLabel}
+              textOnly={textOnly}
+            />
+          ) : (
+            <img
+              src={im.src}
+              alt={im.alt || 'वृत्तपत्र छायाचित्र'}
+              referrerPolicy="no-referrer"
+              onError={() => {
+                if (!imgError) setImgError(true);
+              }}
+              style={{
+                width: '100%',
+                height: '100%',
+                objectFit: im.fit,
+                objectPosition: `${im.crop.xPct}% ${im.crop.yPct}%`,
+                transform: `scale(${im.crop.zoom})`,
+                transformOrigin: `${im.crop.xPct}% ${im.crop.yPct}%`,
+                visibility: textOnly ? 'hidden' : 'visible',
+                clipPath: box
+                  ? `inset(${box.y * 100}% ${(1 - box.x - box.width) * 100}% ${(1 - box.y - box.height) * 100}% ${box.x * 100}%)`
+                  : undefined,
+              }}
+              className="block select-none"
+              draggable={false}
+            />
+          )}
         </div>
         {im.showCaption && (
           <div
@@ -522,7 +820,9 @@ export const ElementRenderer: React.FC<ElementRendererProps> = ({
                 className="w-full bg-amber-50 border border-amber-400 px-1 text-center text-[10px]"
               />
             ) : (
-              im.caption
+              [im.caption?.trim(), im.credit?.trim() ? `छायाचित्र : ${im.credit.trim()}` : '']
+                .filter(Boolean)
+                .join(' · ')
             )}
           </div>
         )}
@@ -597,7 +897,12 @@ export const ElementRenderer: React.FC<ElementRendererProps> = ({
               {ad.body}
             </div>
             <div
-              style={{ borderTopColor: ad.accentColor, color: ad.accentColor }}
+              data-pdf-rect="ad-divider"
+              data-pdf-color={ad.accentColor}
+              style={{
+                borderTopColor: textOnly ? 'transparent' : ad.accentColor,
+                color: ad.accentColor,
+              }}
               className="w-full border-t pt-1.5 mt-1 text-[10px] font-bold font-dev-sans"
             >
               {ad.contact}
@@ -663,6 +968,9 @@ export const ElementRenderer: React.FC<ElementRendererProps> = ({
 
   if (element.type === 'divider' && element.divider) {
     const d = element.divider;
+    if (textOnly) {
+      return <div className="w-full h-full" />;
+    }
     return (
       <div className="w-full h-full flex items-center justify-center">
         {d.orientation === 'horizontal' ? (

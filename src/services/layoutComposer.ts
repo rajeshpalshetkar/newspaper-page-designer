@@ -7,13 +7,23 @@ import type {
   UnusedRegionMm,
 } from '../types/newspaper';
 import { createId, getPageDimensionsMm, roundMm } from '../utils/dimensions';
-import { getDefaultImageForLabel } from '../utils/samplePhotos';
-import { resolveProjectArticleFlows, type ArticleFlowResult } from '../utils/textFlow';
+import {
+  computeAspectRatioLabel,
+  createEditorialPlaceholderLabel,
+  isPlaceholderImageSrc,
+} from '../utils/samplePhotos';
+import {
+  computeArticleTextFlow,
+  resolveProjectArticleFlows,
+  type ArticleFlowResult,
+} from '../utils/textFlow';
 import {
   areTextsDuplicate,
   findUnusedRegions,
   normalizeEditorialText,
+  toMarathiDigits,
 } from './layoutValidator';
+import { trimToCompleteMarathiSentence } from '../data/templates';
 
 export interface DuplicateMatch {
   pageNumber: number;
@@ -81,20 +91,55 @@ function buildArticleElementForRegion(
   const width = roundMm(Math.max(36, region.width - insetPad));
   const height = roundMm(Math.max(28, region.height - insetPad));
   const columns = chooseColumnsForWidth(width);
+  const colGapMm = 4;
+  const innerW = Math.max(24, width - 4.4);
 
   const isLeadSize = width >= 150 && height >= 95;
   const isCompact = width < 75 || height < 60;
 
-  const headlinePt = isLeadSize ? 19 : isCompact ? 12.5 : 15;
-  const subheadlinePt = isLeadSize ? 11.5 : isCompact ? 9 : 10;
-  const bodyPt = isCompact ? 8.8 : 9.4;
+  const boxFormat = draft.boxFormat || 'standard';
+  const boxStyle =
+    boxFormat === 'fact-box'
+      ? { backgroundColor: '#fffbeb', borderColor: '#b45309', headlineColor: '#92400e', borderWidth: 1 }
+      : boxFormat === 'public-info'
+        ? { backgroundColor: '#eff6ff', borderColor: '#1d4ed8', headlineColor: '#1e3a8a', borderWidth: 1 }
+        : boxFormat === 'district-brief'
+          ? { backgroundColor: '#f8fafc', borderColor: '#64748b', headlineColor: '#0f172a', borderWidth: 0.8 }
+          : {
+              backgroundColor: '#ffffff',
+              borderColor: '#cbd5e1',
+              headlineColor: isLeadSize ? '#b91c1c' : '#111827',
+              borderWidth: 0.8,
+            };
 
-  const attachPhoto = includeInsetPhoto && width >= 92 && height >= 68;
-  const photoSrc = attachPhoto
-    ? draft.imageSrc?.trim() || getDefaultImageForLabel(`${draft.category} ${draft.headline}`)
-    : undefined;
+  const headlinePt = isLeadSize ? 18 : isCompact ? 12 : 14.5;
+  const subheadlinePt = isLeadSize ? 11 : isCompact ? 8.8 : 9.8;
+  const bodyPt = isCompact ? 8.4 : 8.8;
 
-  return {
+  const attachPhoto =
+    includeInsetPhoto && boxFormat === 'standard' && width >= 92 && height >= 68;
+  const hasRealPhoto = Boolean(draft.imageSrc?.trim()) && !isPlaceholderImageSrc(draft.imageSrc);
+  const sideInset = width >= 145;
+  const imgWidthPct = sideInset ? 42 : 100;
+  const imgHeightMm = Math.min(44, Math.max(24, Math.round(height * 0.34)));
+  const imgWidthMm = sideInset ? (innerW * imgWidthPct) / 100 : innerW;
+
+  const kickerPrefix =
+    boxFormat === 'fact-box'
+      ? 'माहिती चौकट · '
+      : boxFormat === 'public-info'
+        ? 'जनहित माहिती · '
+        : boxFormat === 'district-brief'
+          ? 'जिल्हा संक्षिप्त · '
+          : '';
+
+  const compactBody = draft.body
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join('\n');
+
+  const draftEl: NewspaperElement = {
     id: createId('art'),
     type: 'article',
     label: draft.headline.slice(0, 42) || 'बातमी',
@@ -105,19 +150,22 @@ function buildArticleElementForRegion(
     zIndex,
     locked: false,
     paddingMm: 2.2,
-    backgroundColor: '#ffffff',
-    borderWidth: 1,
-    borderColor: '#cbd5e1',
+    backgroundColor: boxStyle.backgroundColor,
+    borderWidth: boxStyle.borderWidth,
+    borderColor: boxStyle.borderColor,
     borderStyle: 'solid',
-    borderRadiusMm: 0.6,
+    borderRadiusMm: 0.5,
     article: {
+      category: draft.category,
       headline: draft.headline.trim(),
       subheadline: draft.subheadline?.trim() || undefined,
-      byline: draft.byline?.trim() || undefined,
-      body: draft.body.trim(),
+      byline: `${kickerPrefix}${draft.byline?.trim() || draft.category}`.trim(),
+      body: compactBody,
+      paragraphSpacingBeforePt: 0,
+      paragraphSpacingAfterPt: 2.2,
       columns,
-      columnGapMm: 3.5,
-      columnRule: columns >= 2,
+      columnGapMm: colGapMm,
+      columnRule: columns >= 2 && boxFormat === 'standard',
       columnRuleColor: '#cbd5e1',
       headlineStyle: {
         fontFamily: 'Noto Serif Devanagari',
@@ -125,7 +173,7 @@ function buildArticleElementForRegion(
         fontWeight: 800,
         lineHeight: 1.24,
         align: 'left',
-        color: isLeadSize ? '#b91c1c' : '#111827',
+        color: boxStyle.headlineColor,
       },
       subheadlineStyle: {
         fontFamily: 'Noto Sans Devanagari',
@@ -137,11 +185,11 @@ function buildArticleElementForRegion(
       },
       bylineStyle: {
         fontFamily: 'Noto Sans Devanagari',
-        fontSizePt: 8.4,
+        fontSizePt: 8.2,
         fontWeight: 700,
         lineHeight: 1.3,
         align: 'left',
-        color: '#b91c1c',
+        color: boxFormat === 'public-info' ? '#1d4ed8' : '#b91c1c',
       },
       bodyStyle: {
         fontFamily: 'Noto Serif Devanagari',
@@ -151,20 +199,36 @@ function buildArticleElementForRegion(
         align: 'justify',
         color: '#1e293b',
       },
-      ...(attachPhoto && photoSrc
+      ...(attachPhoto
         ? {
             insetImage: {
-              src: photoSrc,
-              caption: draft.category ? `${draft.category} · प्रातिनिधिक छायाचित्र` : 'प्रातिनिधिक छायाचित्र',
-              position: width >= 145 ? 'top-right' : 'top-full',
-              widthPct: width >= 145 ? 42 : 100,
-              heightMm: Math.min(42, Math.max(24, Math.round(height * 0.34))),
+              src: hasRealPhoto ? draft.imageSrc!.trim() : '',
+              isPlaceholder: !hasRealPhoto,
+              placeholderLabel: createEditorialPlaceholderLabel(
+                `${draft.category || ''} ${draft.headline.slice(0, 26)}`
+              ),
+              aspectRatioLabel: computeAspectRatioLabel(imgWidthMm, imgHeightMm),
+              caption: draft.category
+                ? `${draft.category} · संबंधित छायाचित्र`
+                : 'संबंधित छायाचित्र',
+              showCaption: true,
+              position: sideInset ? ('top-right' as const) : ('top-full' as const),
+              widthPct: imgWidthPct,
+              heightMm: imgHeightMm,
               fit: 'cover' as const,
             },
           }
         : {}),
     },
   };
+
+  // Trim cleanly at Marathi sentence boundary if draft is slightly too long for box
+  const flow = computeArticleTextFlow(draftEl);
+  if (flow.hasOverflow && flow.visibleText.trim().length > 45) {
+    draftEl.article!.body = trimToCompleteMarathiSentence(flow.visibleText);
+  }
+
+  return draftEl;
 }
 
 export interface InsertNewsResult {
@@ -256,6 +320,225 @@ function categoryPriorityForPage(page: NewspaperPage, category: NewsCategory): n
   return 5;
 }
 
+export interface AutoFixResult {
+  project: NewspaperProject;
+  fixesApplied: number;
+  summaryMessage: string;
+}
+
+/**
+ * Automatically repairs mechanical layout defects across all pages without inventing news:
+ * - Replaces legacy cartoon/sample SVG placeholders with clean editorial placeholder slots
+ * - Synchronizes page numbering (running headers & page 1 masthead page count)
+ * - Unifies margins, gutters, and equal column weights across pages
+ * - Sets article body alignment to professional newspaper Justify, compacts blank lines, and clamps excessive spacing
+ * - Clamps side-inset photos (34..46%) and keeps content boxes within page bounds
+ */
+export function autoFixProjectLayout(project: NewspaperProject): AutoFixResult {
+  const { widthMm, heightMm } = getPageDimensionsMm(project.pageSize, project.orientation);
+  let fixesApplied = 0;
+
+  const refMargins = project.pages[0]?.marginsMm ?? { top: 10, right: 11, bottom: 10, left: 11 };
+  const refGutter = project.pages[0]?.columnGapMm ?? 4;
+
+  const fixedPages = project.pages.map((page, idx) => {
+    const pageNumber = idx + 1;
+    let nextPage = page;
+
+    // 0a. Harmonize margins & gutter across pages
+    if (
+      Math.abs(page.marginsMm.top - refMargins.top) > 0.4 ||
+      Math.abs(page.marginsMm.bottom - refMargins.bottom) > 0.4 ||
+      Math.abs(page.marginsMm.left - refMargins.left) > 0.4 ||
+      Math.abs(page.marginsMm.right - refMargins.right) > 0.4
+    ) {
+      nextPage = { ...nextPage, marginsMm: { ...refMargins } };
+      fixesApplied++;
+    }
+    if (Math.abs(page.columnGapMm - refGutter) > 0.4) {
+      nextPage = { ...nextPage, columnGapMm: refGutter };
+      fixesApplied++;
+    }
+    const weights = page.columnWeights ?? [];
+    const hasUnequalWeights =
+      weights.length !== page.columnCount ||
+      Math.max(...weights) - Math.min(...weights) > 0.05;
+    if (hasUnequalWeights) {
+      nextPage = {
+        ...nextPage,
+        columnWeights: Array.from({ length: Math.max(1, page.columnCount) }, () => 1),
+      };
+      fixesApplied++;
+    }
+
+    const fixedEls = nextPage.elements.map((el) => {
+      let next = el;
+
+      // 1. Page bounds safety
+      const clampedW = Math.min(el.width, widthMm);
+      const clampedH = Math.min(el.height, heightMm);
+      const clampedX = roundMm(Math.max(0, Math.min(el.x, widthMm - clampedW)));
+      const clampedY = roundMm(Math.max(0, Math.min(el.y, heightMm - clampedH)));
+      if (
+        Math.abs(clampedX - el.x) > 0.2 ||
+        Math.abs(clampedY - el.y) > 0.2 ||
+        Math.abs(clampedW - el.width) > 0.2 ||
+        Math.abs(clampedH - el.height) > 0.2
+      ) {
+        next = { ...next, x: clampedX, y: clampedY, width: roundMm(clampedW), height: roundMm(clampedH) };
+        fixesApplied++;
+      }
+
+      // 2. Running header page numbering
+      if (next.type === 'running-header' && next.runningHeader) {
+        if (next.runningHeader.pageNumberText.trim() !== String(pageNumber)) {
+          next = {
+            ...next,
+            runningHeader: {
+              ...next.runningHeader,
+              pageNumberText: String(pageNumber),
+            },
+          };
+          fixesApplied++;
+        }
+      }
+
+      // 3. Page 1 masthead page count sync
+      if (pageNumber === 1 && next.type === 'masthead' && next.masthead) {
+        const expectedLabel = `पृष्ठ - ${toMarathiDigits(project.pages.length)}`;
+        const hasMismatch = next.masthead.metaItems.some(
+          (item) => item.includes('पृष्ठ') && item !== expectedLabel
+        );
+        if (hasMismatch) {
+          next = {
+            ...next,
+            masthead: {
+              ...next.masthead,
+              metaItems: next.masthead.metaItems.map((item) =>
+                item.includes('पृष्ठ') ? expectedLabel : item
+              ),
+            },
+          };
+          fixesApplied++;
+        }
+      }
+
+      // 4. Clean editorial placeholder normalization on standalone images
+      if (next.type === 'image' && next.image) {
+        const isPh = next.image.isPlaceholder || isPlaceholderImageSrc(next.image.src);
+        if (isPh && (next.image.src || !next.image.isPlaceholder || !next.image.placeholderLabel)) {
+          next = {
+            ...next,
+            image: {
+              ...next.image,
+              src: '',
+              isPlaceholder: true,
+              placeholderLabel:
+                next.image.placeholderLabel ||
+                createEditorialPlaceholderLabel(next.image.caption || next.label || next.image.alt),
+              aspectRatioLabel:
+                next.image.aspectRatioLabel || computeAspectRatioLabel(next.width, next.height),
+            },
+          };
+          fixesApplied++;
+        }
+      }
+
+      // 5. Article fixes: enforce justified body alignment, compact blank lines, clamp spacing, inset width
+      if (next.type === 'article' && next.article) {
+        const innerW = Math.max(20, next.width - next.paddingMm * 2);
+        let articleUpdated = next.article;
+        let changed = false;
+
+        if (articleUpdated.bodyStyle.align !== 'justify') {
+          articleUpdated = {
+            ...articleUpdated,
+            bodyStyle: { ...articleUpdated.bodyStyle, align: 'justify' },
+          };
+          changed = true;
+        }
+
+        if (/\n\s*\n/.test(articleUpdated.body)) {
+          articleUpdated = {
+            ...articleUpdated,
+            body: articleUpdated.body
+              .split('\n')
+              .map((line) => line.trim())
+              .filter(Boolean)
+              .join('\n'),
+          };
+          changed = true;
+        }
+
+        if ((articleUpdated.paragraphSpacingBeforePt ?? 0) > 6) {
+          articleUpdated = { ...articleUpdated, paragraphSpacingBeforePt: 0 };
+          changed = true;
+        }
+        if ((articleUpdated.paragraphSpacingAfterPt ?? 2.2) > 7) {
+          articleUpdated = { ...articleUpdated, paragraphSpacingAfterPt: 2.2 };
+          changed = true;
+        }
+
+        if (articleUpdated.insetImage) {
+          const inset = articleUpdated.insetImage;
+          const isPh = inset.isPlaceholder || isPlaceholderImageSrc(inset.src);
+          const clampedPct =
+            inset.position === 'top-full' ? 100 : Math.min(46, Math.max(34, inset.widthPct));
+          if (
+            (isPh && (inset.src || !inset.isPlaceholder || !inset.placeholderLabel)) ||
+            clampedPct !== inset.widthPct
+          ) {
+            const imgW = inset.position === 'top-full' ? innerW : (innerW * clampedPct) / 100;
+            articleUpdated = {
+              ...articleUpdated,
+              insetImage: {
+                ...inset,
+                src: isPh ? '' : inset.src,
+                isPlaceholder: isPh,
+                placeholderLabel:
+                  inset.placeholderLabel ||
+                  createEditorialPlaceholderLabel(inset.caption || next.label || articleUpdated.headline),
+                aspectRatioLabel:
+                  inset.aspectRatioLabel || computeAspectRatioLabel(imgW, inset.heightMm),
+                widthPct: clampedPct,
+              },
+            };
+            changed = true;
+          }
+        }
+
+        if (changed) {
+          next = { ...next, article: articleUpdated };
+          fixesApplied++;
+        }
+      }
+
+      return next;
+    });
+
+    return {
+      ...nextPage,
+      pageNumber,
+      elements: fixedEls,
+    };
+  });
+
+  const fixedProject: NewspaperProject = {
+    ...project,
+    pages: fixedPages,
+    updatedAt: new Date().toISOString(),
+  };
+
+  return {
+    project: fixedProject,
+    fixesApplied,
+    summaryMessage:
+      fixesApplied > 0
+        ? `${fixesApplied} तांत्रिक मांडणी दुरुस्त्या (Justify संरेखन, पान क्रमांक, मार्जिन, गटर व परिच्छेद अंतर) लागू केल्या.`
+        : 'कोणत्याही स्वयंचलित दुरुस्तीची आवश्यकता आढळली नाही.',
+  };
+}
+
 export interface SmartBalanceResult {
   project: NewspaperProject;
   placedCount: number;
@@ -267,7 +550,7 @@ export interface SmartBalanceResult {
 
 /**
  * Balances pages across the project:
- * - Attaches default editorial imagery to any missing image slots
+ * - Normalizes missing photo frames to clean labeled editorial placeholders
  * - Fills empty unused regions ONLY with editor-approved News Manager drafts
  * - Never duplicates headlines/articles across pages
  * - Never fabricates unapproved news if approved content runs out
@@ -277,14 +560,16 @@ export function balanceAndFillProjectPages(
   allDrafts: NewsDraft[],
   _flowMap?: Map<string, ArticleFlowResult>
 ): SmartBalanceResult {
+  const autoFixed = autoFixProjectLayout(project);
+  const workingProject = autoFixed.project;
+
   const approvedPool = allDrafts.filter(
     (d) => d.approvalStatus === 'approved' && d.headline.trim() && d.body.trim()
   );
 
-  // Track already used headlines and bodies across the whole project to prevent duplicates
   const usedNormalizedHeadlines = new Set<string>();
   const usedNormalizedBodies = new Set<string>();
-  for (const pg of project.pages) {
+  for (const pg of workingProject.pages) {
     for (const el of pg.elements) {
       if (el.type === 'article' && el.article) {
         if (el.article.headline.trim()) {
@@ -299,49 +584,17 @@ export function balanceAndFillProjectPages(
     }
   }
 
-  let fixedImagesCount = 0;
+  let fixedImagesCount = autoFixed.fixesApplied;
   let placedCount = 0;
   let remainingBlankRegions = 0;
   const consumedDraftIds = new Set<string>();
 
-  const updatedPages: NewspaperPage[] = project.pages.map((page) => {
-    // Step 1: Ensure every image element & insetImage has a valid source
-    const normalizedEls = page.elements.map((el) => {
-      if (el.type === 'image' && el.image && !el.image.src?.trim()) {
-        fixedImagesCount++;
-        return {
-          ...el,
-          image: {
-            ...el.image,
-            src: getDefaultImageForLabel(el.label || el.image.alt || el.image.caption),
-          },
-        };
-      }
-      if (el.type === 'article' && el.article?.insetImage && !el.article.insetImage.src?.trim()) {
-        fixedImagesCount++;
-        return {
-          ...el,
-          article: {
-            ...el.article,
-            insetImage: {
-              ...el.article.insetImage,
-              src: getDefaultImageForLabel(
-                el.article.insetImage.caption || el.label || el.article.headline
-              ),
-            },
-          },
-        };
-      }
-      return el;
-    });
-
-    let workingPage: NewspaperPage = { ...page, elements: normalizedEls };
-
-    // Step 2: Detect unused printable space
+  const updatedPages: NewspaperPage[] = workingProject.pages.map((page) => {
+    let workingPage = page;
     const { unusedRegions } = findUnusedRegions(
       workingPage,
-      project.pageSize,
-      project.orientation
+      workingProject.pageSize,
+      workingProject.orientation
     );
 
     if (unusedRegions.length === 0) {
@@ -351,8 +604,8 @@ export function balanceAndFillProjectPages(
     let maxZ = Math.max(1, ...workingPage.elements.map((e) => e.zIndex));
 
     for (const region of unusedRegions) {
-      // Pick highest priority unused approved draft fitting the region
       const wantShort = region.areaMm2 < 6500;
+      const wantLong = region.areaMm2 >= 15000;
       const candidates = approvedPool
         .filter((d) => {
           if (consumedDraftIds.has(d.id)) return false;
@@ -369,12 +622,32 @@ export function balanceAndFillProjectPages(
           return true;
         })
         .sort((a, b) => {
-          const scoreA =
-            categoryPriorityForPage(workingPage, a.category) +
-            (wantShort ? (a.lengthVariant === 'short' ? 4 : 0) : a.lengthVariant !== 'short' ? 3 : 0);
-          const scoreB =
-            categoryPriorityForPage(workingPage, b.category) +
-            (wantShort ? (b.lengthVariant === 'short' ? 4 : 0) : b.lengthVariant !== 'short' ? 3 : 0);
+          const pageMatchA = a.targetPageNumber === workingPage.pageNumber ? 8 : 0;
+          const pageMatchB = b.targetPageNumber === workingPage.pageNumber ? 8 : 0;
+          const lenScoreA = wantShort
+            ? a.lengthVariant === 'short'
+              ? 4
+              : 0
+            : wantLong
+              ? a.lengthVariant === 'long'
+                ? 4
+                : 1
+              : a.lengthVariant === 'medium'
+                ? 4
+                : 2;
+          const lenScoreB = wantShort
+            ? b.lengthVariant === 'short'
+              ? 4
+              : 0
+            : wantLong
+              ? b.lengthVariant === 'long'
+                ? 4
+                : 1
+              : b.lengthVariant === 'medium'
+                ? 4
+                : 2;
+          const scoreA = pageMatchA + categoryPriorityForPage(workingPage, a.category) + lenScoreA;
+          const scoreB = pageMatchB + categoryPriorityForPage(workingPage, b.category) + lenScoreB;
           return scoreB - scoreA;
         });
 
@@ -402,9 +675,8 @@ export function balanceAndFillProjectPages(
     return workingPage;
   });
 
-  // Ensure linked flows stay healthy after update
   const updatedProject: NewspaperProject = {
-    ...project,
+    ...workingProject,
     pages: updatedPages,
     updatedAt: new Date().toISOString(),
   };
@@ -414,12 +686,12 @@ export function balanceAndFillProjectPages(
   let summaryMessage = '';
   if (placedCount > 0 && !insufficientApprovedNews) {
     summaryMessage = `${placedCount} मंजूर बातम्या रिकाम्या जागेत अचूक बसवल्या${
-      fixedImagesCount > 0 ? ` आणि ${fixedImagesCount} रिकाम्या प्रतिमा दुरुस्त केल्या` : ''
+      fixedImagesCount > 0 ? ` आणि ${fixedImagesCount} मांडणी दुरुस्त्या लागू केल्या` : ''
     }.`;
   } else if (placedCount > 0 && insufficientApprovedNews) {
     summaryMessage = `${placedCount} मंजूर बातम्या बसवल्या, परंतु अजून ${remainingBlankRegions} रिकामी क्षेत्रे भरण्यासाठी News Manager मध्ये अधिक बातम्या Approve करा.`;
   } else if (fixedImagesCount > 0 && remainingBlankRegions === 0) {
-    summaryMessage = `${fixedImagesCount} रिकाम्या प्रतिमा दुरुस्त केल्या. सर्व पाने संतुलित आहेत.`;
+    summaryMessage = `${fixedImagesCount} मांडणी दुरुस्त्या पूर्ण केल्या. सर्व पाने संतुलित आहेत.`;
   } else if (insufficientApprovedNews) {
     summaryMessage = `पानांवर ${remainingBlankRegions} रिकाम्या जागा आढळल्या. स्वयंचलित भरण्यासाठी कृपया News Manager मध्ये बातम्या जोडून 'Approved' करा (संपादकीय मंजुरीशिवाय AI बातमी आपोआप छापली जात नाही).`;
   } else {

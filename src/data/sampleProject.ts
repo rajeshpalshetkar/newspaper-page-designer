@@ -4,8 +4,14 @@ import {
   buildMarathiPool,
   fillArticleElementToBox,
   getTemplateById,
+  isStarterFillerBody,
+  trimToCompleteMarathiSentence,
 } from './templates';
-import { getDefaultImageForLabel } from '../utils/samplePhotos';
+import {
+  computeAspectRatioLabel,
+  createEditorialPlaceholderLabel,
+  isPlaceholderImageSrc,
+} from '../utils/samplePhotos';
 import { computeArticleTextFlow } from '../utils/textFlow';
 
 export const SAMPLE_PROJECT_META = {
@@ -41,12 +47,7 @@ function renumberPage(page: NewspaperPage, pageNumber: number): NewspaperPage {
 }
 
 function isStarterFillerText(text: string | undefined): boolean {
-  const t = (text || '').trim();
-  return (
-    t.length === 0 ||
-    t.startsWith('स्थानिक प्रशासनाने नागरिकांसाठी') ||
-    t.startsWith('संबंधित विभागाने दिलेल्या माहितीनुसार')
-  );
+  return isStarterFillerBody(text);
 }
 
 function fillLinkedStoryPair(
@@ -66,39 +67,84 @@ function fillLinkedStoryPair(
     return;
   }
 
-  const pool = buildMarathiPool(5, 28);
+  const pool = buildMarathiPool(58, 32);
   const flow1 = computeArticleTextFlow(sourceEl, pool);
-  const flow2 = computeArticleTextFlow(targetEl, flow1.overflowText);
+  let flow2 = computeArticleTextFlow(targetEl, flow1.overflowText);
 
-  let secondSlice = flow2.visibleText.trim();
-  if (flow2.hasOverflow && secondSlice.length > 60) {
-    const lastDanda = secondSlice.lastIndexOf('।');
-    if (lastDanda > secondSlice.length - 140 && lastDanda > 40) {
-      secondSlice = secondSlice.slice(0, lastDanda + 1);
-    }
+  let secondSlice = flow2.hasOverflow
+    ? trimToCompleteMarathiSentence(flow2.visibleText)
+    : flow2.visibleText.trim();
+
+  let combined = [flow1.visibleText.trim(), secondSlice].filter(Boolean).join('\n');
+  for (let guard = 0; guard < 6; guard++) {
+    const f1Check = computeArticleTextFlow(sourceEl, combined);
+    flow2 = computeArticleTextFlow(targetEl, f1Check.overflowText);
+    if (!flow2.hasOverflow) break;
+    secondSlice = trimToCompleteMarathiSentence(flow2.visibleText);
+    combined = [f1Check.visibleText.trim(), secondSlice].filter(Boolean).join('\n');
   }
 
-  sourceEl.article.body = [flow1.visibleText.trim(), secondSlice].filter(Boolean).join('\n');
+  sourceEl.article.body = combined;
+}
+
+function normalizeElementForV4(el: NewspaperElement, seed: number): NewspaperElement {
+  if (el.type === 'article' && el.article) {
+    const updated = fillArticleElementToBox(el, seed);
+    if (updated.article) {
+      const compactBody = updated.article.body
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .join('\n');
+      return {
+        ...updated,
+        article: {
+          ...updated.article,
+          body: compactBody,
+          paragraphSpacingBeforePt: updated.article.paragraphSpacingBeforePt ?? 0,
+          paragraphSpacingAfterPt: updated.article.paragraphSpacingAfterPt ?? 2.2,
+          bodyStyle: {
+            ...updated.article.bodyStyle,
+            align:
+              updated.article.bodyStyle.align === 'center'
+                ? 'center'
+                : 'justify',
+          },
+        },
+      };
+    }
+    return updated;
+  }
+
+  if (el.type === 'image' && el.image) {
+    const isPh = el.image.isPlaceholder || isPlaceholderImageSrc(el.image.src);
+    return {
+      ...el,
+      image: {
+        ...el.image,
+        src: isPh ? '' : el.image.src,
+        isPlaceholder: isPh,
+        placeholderLabel:
+          el.image.placeholderLabel ||
+          createEditorialPlaceholderLabel(el.image.caption || el.label || el.image.alt),
+        aspectRatioLabel:
+          el.image.aspectRatioLabel || computeAspectRatioLabel(el.width, el.height),
+      },
+    };
+  }
+
+  return el;
 }
 
 function fillPageElementsContent(page: NewspaperPage): NewspaperPage {
   return {
     ...page,
-    elements: page.elements.map((el, idx) => {
-      if (el.type === 'article') {
-        return fillArticleElementToBox(el, page.pageNumber * 3 + idx);
-      }
-      if (el.type === 'image' && el.image && !el.image.src) {
-        return {
-          ...el,
-          image: {
-            ...el.image,
-            src: getDefaultImageForLabel(el.label || el.image.alt || el.image.caption),
-          },
-        };
-      }
-      return el;
-    }),
+    columnGapMm: 4,
+    columnWeights: Array.from({ length: Math.max(1, page.columnCount) }, () => 1),
+    baselineGridMm: page.baselineGridMm ?? 4.23,
+    showBaselineGrid: page.showBaselineGrid ?? false,
+    snapToGrid: page.snapToGrid ?? true,
+    elements: page.elements.map((el, idx) => normalizeElementForV4(el, page.pageNumber * 3 + idx)),
   };
 }
 
@@ -140,8 +186,10 @@ export function createSampleEightPageProject(): NewspaperProject {
     ),
   };
 
-  // Link Page 1 right-top story overflow to Page 2 continuation frame and size body to fill both boxes
-  const p1RightStory = pages[0].elements.find((e) => e.label === 'उजवी मुख्य बातमी (३ स्तंभ)');
+  // Link Page 1 secondary story overflow to Page 2 continuation frame and size body cleanly
+  const p1RightStory =
+    pages[0].elements.find((e) => e.label === 'उजवी मुख्य बातमी (३ स्तंभ)') ||
+    pages[0].elements.find((e) => e.label === 'उजवी दुय्यम बातमी');
   const p2Continuation = pages[1].elements.find((e) => e.label === 'पुढील बातमी १ (पान १ वरून)');
   if (p1RightStory && p2Continuation) {
     fillLinkedStoryPair(p1RightStory, p2Continuation, true);
@@ -161,7 +209,7 @@ export function createSampleEightPageProject(): NewspaperProject {
     pages,
     createdAt: now,
     updatedAt: now,
-    schemaVersion: 3,
+    schemaVersion: 8,
   };
 }
 
@@ -172,7 +220,7 @@ export function createSampleFourPageProject(): NewspaperProject {
 export function upgradeSampleProjectToEightPages(
   project: NewspaperProject
 ): { upgraded: NewspaperProject; didUpgrade: boolean } {
-  if (project.id !== 'sample-maharashtra-weekly-v1' || project.schemaVersion >= 3) {
+  if (project.id !== 'sample-maharashtra-weekly-v1' || project.schemaVersion >= 8) {
     return { upgraded: project, didUpgrade: false };
   }
 
@@ -222,12 +270,14 @@ export function upgradeSampleProjectToEightPages(
     pages = [page1, pages[1], pages[2], ...addedInnerPages, movedBackPage];
   }
 
-  // Upgrade short starter filler text across all pages to fill frames completely without wiping custom user edits
-  pages = pages.map((pg) => fillPageElementsContent(pg));
+  // Upgrade placeholder SVG images, narrow-col justify, and starter filler text safely
+  pages = pages.map((pg, idx) => fillPageElementsContent(renumberPage(pg, idx + 1)));
 
   // Ensure Page 1 -> Page 2 linked story fills both frames cleanly
   if (pages.length >= 2) {
-    const p1Right = pages[0].elements.find((e) => e.label === 'उजवी मुख्य बातमी (३ स्तंभ)');
+    const p1Right =
+      pages[0].elements.find((e) => e.label === 'उजवी मुख्य बातमी (३ स्तंभ)') ||
+      pages[0].elements.find((e) => e.label === 'उजवी दुय्यम बातमी');
     const p2Cont = pages[1].elements.find((e) => e.label === 'पुढील बातमी १ (पान १ वरून)');
     if (p1Right && p2Cont) {
       fillLinkedStoryPair(p1Right, p2Cont);
@@ -242,7 +292,7 @@ export function upgradeSampleProjectToEightPages(
         : project.name,
     pages,
     updatedAt: new Date().toISOString(),
-    schemaVersion: 3,
+    schemaVersion: 8,
   };
 
   return { upgraded, didUpgrade: true };

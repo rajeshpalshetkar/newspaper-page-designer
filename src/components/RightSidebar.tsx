@@ -25,7 +25,10 @@ import type {
 } from '../types/newspaper';
 import type { ArticleFlowResult } from '../utils/textFlow';
 import { calculateEffectiveDpi, getPageDimensionsMm, roundMm } from '../utils/dimensions';
-import { getDefaultImageForLabel } from '../utils/samplePhotos';
+import {
+  computeAspectRatioLabel,
+  createEditorialPlaceholderLabel,
+} from '../utils/samplePhotos';
 
 interface RightSidebarProps {
   page: NewspaperPage;
@@ -36,6 +39,7 @@ interface RightSidebarProps {
   flowMap: Map<string, ArticleFlowResult>;
   onUpdateElement: (el: NewspaperElement, recordHistory?: boolean) => void;
   onUpdatePage: (page: NewspaperPage, recordHistory?: boolean) => void;
+  onUpdateAllPages?: (updater: (pages: NewspaperPage[]) => NewspaperPage[]) => void;
   onChangePageSize: (size: PageSizeId, orientation: Orientation) => void;
   onDuplicateElement: (id: string) => void;
   onDeleteElement: (id: string) => void;
@@ -73,6 +77,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   flowMap,
   onUpdateElement,
   onUpdatePage,
+  onUpdateAllPages,
   onChangePageSize,
   onDuplicateElement,
   onDeleteElement,
@@ -120,8 +125,16 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     if (!selectedElement) return null;
     if (selectedElement.type === 'headline' && selectedElement.headline) {
       const h = selectedElement.headline;
+      if (typoRole === 'subheadline' && h.subtextStyle) {
+        return {
+          label: 'उपमथळा (Subheadline)',
+          style: h.subtextStyle,
+          apply: (s) =>
+            onUpdateElement({ ...selectedElement, headline: { ...h, subtextStyle: s } }, true),
+        };
+      }
       return {
-        label: 'हेडलाईन शैली',
+        label: 'हेडलाईन शैली (Headline)',
         style: h.style,
         apply: (s) =>
           onUpdateElement({ ...selectedElement, headline: { ...h, style: s } }, true),
@@ -138,7 +151,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
         };
       }
       return {
-        label: 'मास्टहेड शीर्षक',
+        label: 'मास्टहेड शीर्षक (Masthead)',
         style: m.titleStyle,
         apply: (s) =>
           onUpdateElement({ ...selectedElement, masthead: { ...m, titleStyle: s } }, true),
@@ -147,7 +160,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     if (selectedElement.type === 'running-header' && selectedElement.runningHeader) {
       const rh = selectedElement.runningHeader;
       return {
-        label: 'पान शीर्षक तारीख',
+        label: 'पान क्रमांक व शीर्षक (Page Header)',
         style: rh.style,
         apply: (s) =>
           onUpdateElement({ ...selectedElement, runningHeader: { ...rh, style: s } }, true),
@@ -156,7 +169,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     if (selectedElement.type === 'image' && selectedElement.image) {
       const im = selectedElement.image;
       return {
-        label: 'फोटो कॅप्शन',
+        label: 'फोटो कॅप्शन (Photo Caption)',
         style: im.captionStyle,
         apply: (s) =>
           onUpdateElement({ ...selectedElement, image: { ...im, captionStyle: s } }, true),
@@ -164,7 +177,11 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     }
     if (selectedElement.type === 'ad' && selectedElement.ad) {
       const ad = selectedElement.ad;
-      if (typoRole === 'mainHeadline' || typoRole === 'secondaryHeadline') {
+      if (
+        typoRole === 'mainHeadline' ||
+        typoRole === 'secondaryHeadline' ||
+        typoRole === 'articleHeadline'
+      ) {
         return {
           label: 'जाहिरात शीर्षक',
           style: ad.titleStyle,
@@ -190,9 +207,19 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     }
     if (selectedElement.type === 'article' && selectedElement.article) {
       const a = selectedElement.article;
-      if (typoRole === 'mainHeadline' || typoRole === 'secondaryHeadline') {
+      if (
+        typoRole === 'mainHeadline' ||
+        typoRole === 'secondaryHeadline' ||
+        typoRole === 'articleHeadline' ||
+        typoRole === 'editorialHeading'
+      ) {
         return {
-          label: 'बातमी मथळा (Headline)',
+          label:
+            typoRole === 'editorialHeading'
+              ? 'संपादकीय मथळा (Editorial Heading)'
+              : typoRole === 'secondaryHeadline'
+                ? 'दुय्यम मथळा (Secondary Headline)'
+                : 'बातमी मथळा (Article Headline)',
           style: a.headlineStyle,
           apply: (s) =>
             onUpdateElement({ ...selectedElement, article: { ...a, headlineStyle: s } }, true),
@@ -206,16 +233,47 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
             onUpdateElement({ ...selectedElement, article: { ...a, subheadlineStyle: s } }, true),
         };
       }
+      if (typoRole === 'dateline') {
+        return {
+          label: 'तारीख व ठिकाण (Dateline)',
+          style: a.datelineStyle ?? a.bylineStyle,
+          apply: (s) =>
+            onUpdateElement({ ...selectedElement, article: { ...a, datelineStyle: s } }, true),
+        };
+      }
       if (typoRole === 'byline') {
         return {
-          label: 'प्रतिनिधी / बायलाईन',
+          label: 'प्रतिनिधी / बायलाईन (Byline)',
           style: a.bylineStyle,
           apply: (s) =>
             onUpdateElement({ ...selectedElement, article: { ...a, bylineStyle: s } }, true),
         };
       }
+      if (typoRole === 'caption' && a.insetImage) {
+        const inset = a.insetImage;
+        const baseCapStyle: TextStyle = inset.captionStyle ?? {
+          fontFamily: 'Noto Sans Devanagari',
+          fontSizePt: 8,
+          fontWeight: 700,
+          lineHeight: 1.3,
+          align: 'center',
+          color: '#1e293b',
+        };
+        return {
+          label: 'इनसेट फोटो कॅप्शन (Photo Caption)',
+          style: baseCapStyle,
+          apply: (s) =>
+            onUpdateElement(
+              {
+                ...selectedElement,
+                article: { ...a, insetImage: { ...inset, captionStyle: s } },
+              },
+              true
+            ),
+        };
+      }
       return {
-        label: 'बातमी मजकूर (News Body)',
+        label: typoRole === 'shortNews' ? 'संक्षिप्त बातमी (Short News)' : 'बातमी मजकूर (Body Text)',
         style: a.bodyStyle,
         apply: (s) =>
           onUpdateElement({ ...selectedElement, article: { ...a, bodyStyle: s } }, true),
@@ -419,8 +477,41 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
               <>
                 <section className="space-y-2 border-t border-slate-200 pt-3">
                   <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    बातमी मजकूर (Article Content)
+                    बातमी रचना व घटक (Article Structure)
                   </h4>
+
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={selectedElement.article.showCategory !== false}
+                      onChange={(e) =>
+                        onUpdateElement(
+                          {
+                            ...selectedElement,
+                            article: { ...selectedElement.article!, showCategory: e.target.checked },
+                          },
+                          true
+                        )
+                      }
+                      title="विभाग दाखवा"
+                    />
+                    <input
+                      type="text"
+                      placeholder="विभाग / श्रेणी (Category e.g. महाराष्ट्र)"
+                      value={selectedElement.article.category || ''}
+                      onChange={(e) =>
+                        onUpdateElement(
+                          {
+                            ...selectedElement,
+                            article: { ...selectedElement.article!, category: e.target.value },
+                          },
+                          true
+                        )
+                      }
+                      className="flex-1 border border-slate-200 rounded px-2 py-1 text-xs font-dev-sans"
+                    />
+                  </div>
+
                   <input
                     type="text"
                     placeholder="बातमीचा मथळा (Headline)"
@@ -436,21 +527,142 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                     }
                     className="w-full border border-slate-200 rounded px-2 py-1.5 text-xs font-dev-serif font-bold"
                   />
-                  <input
-                    type="text"
-                    placeholder="प्रतिनिधी / ठिकाण (Byline)"
-                    value={selectedElement.article.byline || ''}
-                    onChange={(e) =>
-                      onUpdateElement(
-                        {
-                          ...selectedElement,
-                          article: { ...selectedElement.article!, byline: e.target.value },
-                        },
-                        true
-                      )
-                    }
-                    className="w-full border border-slate-200 rounded px-2 py-1 text-xs font-dev-sans"
-                  />
+
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={selectedElement.article.showSubheadline !== false}
+                      onChange={(e) =>
+                        onUpdateElement(
+                          {
+                            ...selectedElement,
+                            article: {
+                              ...selectedElement.article!,
+                              showSubheadline: e.target.checked,
+                            },
+                          },
+                          true
+                        )
+                      }
+                      title="उपमथळा दाखवा"
+                    />
+                    <input
+                      type="text"
+                      placeholder="उपमथळा (Subheadline)"
+                      value={selectedElement.article.subheadline || ''}
+                      onChange={(e) =>
+                        onUpdateElement(
+                          {
+                            ...selectedElement,
+                            article: { ...selectedElement.article!, subheadline: e.target.value },
+                          },
+                          true
+                        )
+                      }
+                      className="flex-1 border border-slate-200 rounded px-2 py-1 text-xs font-dev-sans"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="checkbox"
+                        checked={selectedElement.article.showDateline !== false}
+                        onChange={(e) =>
+                          onUpdateElement(
+                            {
+                              ...selectedElement,
+                              article: {
+                                ...selectedElement.article!,
+                                showDateline: e.target.checked,
+                              },
+                            },
+                            true
+                          )
+                        }
+                        title="ठिकाण / तारीख दाखवा"
+                      />
+                      <input
+                        type="text"
+                        placeholder="Dateline (उदा. मुंबई :)"
+                        value={selectedElement.article.dateline || ''}
+                        onChange={(e) =>
+                          onUpdateElement(
+                            {
+                              ...selectedElement,
+                              article: { ...selectedElement.article!, dateline: e.target.value },
+                            },
+                            true
+                          )
+                        }
+                        className="w-full border border-slate-200 rounded px-1.5 py-1 text-xs font-dev-sans"
+                      />
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="checkbox"
+                        checked={selectedElement.article.showByline !== false}
+                        onChange={(e) =>
+                          onUpdateElement(
+                            {
+                              ...selectedElement,
+                              article: { ...selectedElement.article!, showByline: e.target.checked },
+                            },
+                            true
+                          )
+                        }
+                        title="प्रतिनिधी नाव दाखवा"
+                      />
+                      <input
+                        type="text"
+                        placeholder="प्रतिनिधी (Byline)"
+                        value={selectedElement.article.byline || ''}
+                        onChange={(e) =>
+                          onUpdateElement(
+                            {
+                              ...selectedElement,
+                              article: { ...selectedElement.article!, byline: e.target.value },
+                            },
+                            true
+                          )
+                        }
+                        className="w-full border border-slate-200 rounded px-1.5 py-1 text-xs font-dev-sans"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="checkbox"
+                      checked={selectedElement.article.showSource !== false}
+                      onChange={(e) =>
+                        onUpdateElement(
+                          {
+                            ...selectedElement,
+                            article: { ...selectedElement.article!, showSource: e.target.checked },
+                          },
+                          true
+                        )
+                      }
+                      title="स्रोत / संदर्भ दाखवा"
+                    />
+                    <input
+                      type="text"
+                      placeholder="स्रोत / संदर्भ (Source e.g. वृत्तसंस्था)"
+                      value={selectedElement.article.source || ''}
+                      onChange={(e) =>
+                        onUpdateElement(
+                          {
+                            ...selectedElement,
+                            article: { ...selectedElement.article!, source: e.target.value },
+                          },
+                          true
+                        )
+                      }
+                      className="flex-1 border border-slate-200 rounded px-2 py-1 text-xs font-dev-sans"
+                    />
+                  </div>
+
                   <textarea
                     rows={5}
                     placeholder="सविस्तर बातमी येथे लिहा..."
@@ -466,6 +678,178 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                     }
                     className="w-full border border-slate-200 rounded p-2 text-xs font-dev-serif leading-relaxed"
                   />
+
+                  {/\n\s*\n/.test(selectedElement.article.body) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateElement(
+                          {
+                            ...selectedElement,
+                            article: {
+                              ...selectedElement.article!,
+                              body: selectedElement.article!.body
+                                .split('\n')
+                                .map((l) => l.trim())
+                                .filter(Boolean)
+                                .join('\n'),
+                            },
+                          },
+                          true
+                        )
+                      }
+                      className="w-full py-1 px-2 rounded border border-amber-300 bg-amber-50 hover:bg-amber-100 text-[11px] font-semibold text-amber-900"
+                    >
+                      अतिरिक्त रिकाम्या ओळी काढा (Compact Paragraphs)
+                    </button>
+                  )}
+
+                  {/* Paragraph Formatting Controls */}
+                  <div className="grid grid-cols-3 gap-1.5 pt-1">
+                    <label className="block">
+                      <span className="text-[10px] font-semibold text-slate-500">Before (pt)</span>
+                      <input
+                        type="number"
+                        step={0.5}
+                        min={0}
+                        max={12}
+                        value={selectedElement.article.paragraphSpacingBeforePt ?? 0}
+                        onChange={(e) =>
+                          onUpdateElement(
+                            {
+                              ...selectedElement,
+                              article: {
+                                ...selectedElement.article!,
+                                paragraphSpacingBeforePt: Math.max(0, Number(e.target.value) || 0),
+                              },
+                            },
+                            true
+                          )
+                        }
+                        className="mt-0.5 w-full border border-slate-200 rounded px-1.5 py-1 text-xs font-ui-mono tabular-nums"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-[10px] font-semibold text-slate-500">After (pt)</span>
+                      <input
+                        type="number"
+                        step={0.5}
+                        min={0}
+                        max={12}
+                        value={selectedElement.article.paragraphSpacingAfterPt ?? 2.2}
+                        onChange={(e) =>
+                          onUpdateElement(
+                            {
+                              ...selectedElement,
+                              article: {
+                                ...selectedElement.article!,
+                                paragraphSpacingAfterPt: Math.max(0, Number(e.target.value) || 0),
+                              },
+                            },
+                            true
+                          )
+                        }
+                        className="mt-0.5 w-full border border-slate-200 rounded px-1.5 py-1 text-xs font-ui-mono tabular-nums"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-[10px] font-semibold text-slate-500">Indent (mm)</span>
+                      <input
+                        type="number"
+                        step={0.5}
+                        min={0}
+                        max={12}
+                        value={selectedElement.article.firstLineIndentMm ?? 0}
+                        onChange={(e) =>
+                          onUpdateElement(
+                            {
+                              ...selectedElement,
+                              article: {
+                                ...selectedElement.article!,
+                                firstLineIndentMm: Math.max(0, Number(e.target.value) || 0),
+                              },
+                            },
+                            true
+                          )
+                        }
+                        className="mt-0.5 w-full border border-slate-200 rounded px-1.5 py-1 text-xs font-ui-mono tabular-nums"
+                      />
+                    </label>
+                  </div>
+
+                  {/* Inset Photo Caption & Credit when present */}
+                  {selectedElement.article.insetImage && (
+                    <div className="bg-slate-50 border border-slate-200 rounded p-2 space-y-1.5">
+                      <label className="flex items-center gap-2 text-[11px] font-semibold text-slate-700">
+                        <input
+                          type="checkbox"
+                          checked={selectedElement.article.insetImage.showCaption !== false}
+                          onChange={(e) =>
+                            onUpdateElement(
+                              {
+                                ...selectedElement,
+                                article: {
+                                  ...selectedElement.article!,
+                                  insetImage: {
+                                    ...selectedElement.article!.insetImage!,
+                                    showCaption: e.target.checked,
+                                  },
+                                },
+                              },
+                              true
+                            )
+                          }
+                        />
+                        <span>इनसेट फोटो कॅप्शन व श्रेय (Inset Caption & Credit)</span>
+                      </label>
+                      {selectedElement.article.insetImage.showCaption !== false && (
+                        <>
+                          <input
+                            type="text"
+                            placeholder="फोटो कॅप्शन (Caption)"
+                            value={selectedElement.article.insetImage.caption || ''}
+                            onChange={(e) =>
+                              onUpdateElement(
+                                {
+                                  ...selectedElement,
+                                  article: {
+                                    ...selectedElement.article!,
+                                    insetImage: {
+                                      ...selectedElement.article!.insetImage!,
+                                      caption: e.target.value,
+                                    },
+                                  },
+                                },
+                                true
+                              )
+                            }
+                            className="w-full border border-slate-200 rounded px-2 py-1 text-xs font-dev-sans bg-white"
+                          />
+                          <input
+                            type="text"
+                            placeholder="छायाचित्रकार / श्रेय (Photo Credit)"
+                            value={selectedElement.article.insetImage.credit || ''}
+                            onChange={(e) =>
+                              onUpdateElement(
+                                {
+                                  ...selectedElement,
+                                  article: {
+                                    ...selectedElement.article!,
+                                    insetImage: {
+                                      ...selectedElement.article!.insetImage!,
+                                      credit: e.target.value,
+                                    },
+                                  },
+                                },
+                                true
+                              )
+                            }
+                            className="w-full border border-slate-200 rounded px-2 py-1 text-xs font-dev-sans bg-white"
+                          />
+                        </>
+                      )}
+                    </div>
+                  )}
                 </section>
 
                 {/* Article Column & Linked Text Flow Controls */}
@@ -637,8 +1021,16 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                         ...selectedElement,
                         image: {
                           ...selectedElement.image!,
-                          src: getDefaultImageForLabel(
-                            selectedElement.label || selectedElement.image!.caption
+                          src: '',
+                          isPlaceholder: true,
+                          placeholderLabel:
+                            selectedElement.image!.placeholderLabel ||
+                            createEditorialPlaceholderLabel(
+                              selectedElement.label || selectedElement.image!.caption
+                            ),
+                          aspectRatioLabel: computeAspectRatioLabel(
+                            selectedElement.width,
+                            selectedElement.height
                           ),
                           crop: { xPct: 50, yPct: 50, zoom: 1 },
                         },
@@ -648,8 +1040,32 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                   }
                   className="w-full py-1 px-2 rounded border border-slate-200 hover:bg-slate-50 text-[11px] font-semibold text-slate-700"
                 >
-                  डीफॉल्ट संपादकीय फोटो वापरा
+                  स्वच्छ फोटो जागा ठेवा (Reset to Placeholder)
                 </button>
+
+                <label className="block">
+                  <span className="text-[10px] font-semibold text-slate-500">
+                    फोटो जागा शीर्षक (Slot Label)
+                  </span>
+                  <input
+                    type="text"
+                    placeholder="उदा. प्रभाग पाहणी छायाचित्र"
+                    value={selectedElement.image.placeholderLabel || ''}
+                    onChange={(e) =>
+                      onUpdateElement(
+                        {
+                          ...selectedElement,
+                          image: {
+                            ...selectedElement.image!,
+                            placeholderLabel: e.target.value,
+                          },
+                        },
+                        true
+                      )
+                    }
+                    className="mt-0.5 w-full border border-slate-200 rounded px-2 py-1 text-xs font-dev-sans"
+                  />
+                </label>
 
                 <div className="grid grid-cols-2 gap-2">
                   <label className="block">
@@ -695,6 +1111,23 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                 <label className="flex items-center gap-2 text-xs text-slate-700">
                   <input
                     type="checkbox"
+                    checked={Boolean(selectedElement.image.allowRepeat)}
+                    onChange={(e) =>
+                      onUpdateElement(
+                        {
+                          ...selectedElement,
+                          image: { ...selectedElement.image!, allowRepeat: e.target.checked },
+                        },
+                        true
+                      )
+                    }
+                  />
+                  <span>हीच प्रतिमा पुन्हा वापरण्यास अनुमती द्या</span>
+                </label>
+
+                <label className="flex items-center gap-2 text-xs text-slate-700">
+                  <input
+                    type="checkbox"
                     checked={selectedElement.image.showCaption}
                     onChange={(e) =>
                       onUpdateElement(
@@ -710,21 +1143,38 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                 </label>
 
                 {selectedElement.image.showCaption && (
-                  <input
-                    type="text"
-                    placeholder="फोटोचे वर्णन / छायाचित्रकाराचे नाव"
-                    value={selectedElement.image.caption}
-                    onChange={(e) =>
-                      onUpdateElement(
-                        {
-                          ...selectedElement,
-                          image: { ...selectedElement.image!, caption: e.target.value },
-                        },
-                        true
-                      )
-                    }
-                    className="w-full border border-slate-200 rounded px-2 py-1 text-xs font-dev-sans"
-                  />
+                  <div className="space-y-1.5">
+                    <input
+                      type="text"
+                      placeholder="फोटोचे वर्णन (Caption)"
+                      value={selectedElement.image.caption}
+                      onChange={(e) =>
+                        onUpdateElement(
+                          {
+                            ...selectedElement,
+                            image: { ...selectedElement.image!, caption: e.target.value },
+                          },
+                          true
+                        )
+                      }
+                      className="w-full border border-slate-200 rounded px-2 py-1 text-xs font-dev-sans"
+                    />
+                    <input
+                      type="text"
+                      placeholder="छायाचित्रकार / श्रेय (Photo Credit)"
+                      value={selectedElement.image.credit || ''}
+                      onChange={(e) =>
+                        onUpdateElement(
+                          {
+                            ...selectedElement,
+                            image: { ...selectedElement.image!, credit: e.target.value },
+                          },
+                          true
+                        )
+                      }
+                      className="w-full border border-slate-200 rounded px-2 py-1 text-xs font-dev-sans"
+                    />
+                  </div>
                 )}
               </section>
             )}
@@ -739,6 +1189,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                 </div>
 
                 {(selectedElement.type === 'article' ||
+                  selectedElement.type === 'headline' ||
                   selectedElement.type === 'masthead' ||
                   selectedElement.type === 'ad') && (
                   <select
@@ -748,15 +1199,31 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                   >
                     {selectedElement.type === 'article' && (
                       <>
-                        <option value="body">News Body (बातमी मजकूर)</option>
+                        <option value="body">Body Text (बातमी मजकूर)</option>
+                        <option value="shortNews">Short News (संक्षिप्त बातमी)</option>
                         <option value="mainHeadline">Main Headline (मुख्य मथळा)</option>
+                        <option value="secondaryHeadline">Secondary Headline (दुय्यम मथळा)</option>
+                        <option value="articleHeadline">Article Headline (बातमी मथळा)</option>
+                        <option value="editorialHeading">Editorial Heading (संपादकीय मथळा)</option>
                         <option value="subheadline">Subheadline (उपमथळा)</option>
+                        <option value="dateline">Dateline (ठिकाण / तारीख)</option>
                         <option value="byline">Byline (प्रतिनिधी)</option>
+                        {selectedElement.article?.insetImage && (
+                          <option value="caption">Photo Caption (फोटो कॅप्शन)</option>
+                        )}
+                      </>
+                    )}
+                    {selectedElement.type === 'headline' && (
+                      <>
+                        <option value="mainHeadline">Headline (मथळा)</option>
+                        {selectedElement.headline?.subtextStyle && (
+                          <option value="subheadline">Subheadline (उपमथळा)</option>
+                        )}
                       </>
                     )}
                     {selectedElement.type === 'masthead' && (
                       <>
-                        <option value="mainHeadline">Masthead Title (वृत्तपत्राचे नाव)</option>
+                        <option value="masthead">Masthead (वृत्तपत्राचे नाव)</option>
                         <option value="publication">Publication Details (माहिती पट्टी)</option>
                       </>
                     )}
@@ -848,13 +1315,13 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                 </div>
 
                 <div className="flex items-center justify-between gap-2 pt-1">
-                  <div className="flex border border-slate-200 rounded overflow-hidden">
+                  <div className="flex border border-slate-200 rounded overflow-hidden" role="group" aria-label="Text alignment">
                     {(
                       [
-                        { id: 'left', icon: AlignLeft },
-                        { id: 'center', icon: AlignCenter },
-                        { id: 'right', icon: AlignRight },
-                        { id: 'justify', icon: AlignJustify },
+                        { id: 'left', icon: AlignLeft, label: 'LEFT' },
+                        { id: 'center', icon: AlignCenter, label: 'CENTER' },
+                        { id: 'right', icon: AlignRight, label: 'RIGHT' },
+                        { id: 'justify', icon: AlignJustify, label: 'JUSTIFY' },
                       ] as const
                     ).map((btn) => {
                       const Icon = btn.icon;
@@ -862,6 +1329,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                         <button
                           key={btn.id}
                           type="button"
+                          title={btn.label}
+                          aria-label={btn.label}
                           onClick={() =>
                             activeTypo.apply({ ...activeTypo.style, align: btn.id })
                           }
@@ -888,6 +1357,11 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                     />
                   </label>
                 </div>
+                {activeTypo.style.align === 'justify' && (
+                  <p className="text-[10px] text-emerald-700 font-medium">
+                    Justified · शेवटची ओळ डावीकडे संरेखित (Last line left)
+                  </p>
+                )}
               </section>
             )}
 
@@ -1164,6 +1638,91 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
                 />
                 <span>स्तंभ विभाजक रेषा दाखवा (Vertical Rules)</span>
               </label>
+
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdatePage(
+                    {
+                      ...page,
+                      columnWeights: Array.from({ length: page.columnCount }, () => 1),
+                    },
+                    true
+                  )
+                }
+                className="w-full py-1 px-2 rounded border border-slate-200 hover:bg-slate-50 text-[11px] font-semibold text-slate-700"
+              >
+                सर्व स्तंभ समान रुंदीचे करा (Equal Column Widths)
+              </button>
+            </section>
+
+            <section className="space-y-2 border-t border-slate-200 pt-3">
+              <h4 className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                बेसलाईन ग्रिड व स्नॅपिंग (Baseline Grid & Snap)
+              </h4>
+              <div className="grid grid-cols-2 gap-2 items-center">
+                <label className="block">
+                  <span className="text-[10px] font-semibold text-slate-500">Baseline Step (mm)</span>
+                  <input
+                    type="number"
+                    min={2.5}
+                    max={10}
+                    step={0.1}
+                    value={page.baselineGridMm ?? 4.23}
+                    onChange={(e) =>
+                      onUpdatePage(
+                        {
+                          ...page,
+                          baselineGridMm: Math.max(2.5, Number(e.target.value) || 4.23),
+                        },
+                        true
+                      )
+                    }
+                    className="mt-0.5 w-full border border-slate-200 rounded px-2 py-1 text-xs font-ui-mono"
+                  />
+                </label>
+                <div className="space-y-1 pt-3">
+                  <label className="flex items-center gap-1.5 text-xs text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(page.showBaselineGrid)}
+                      onChange={(e) =>
+                        onUpdatePage({ ...page, showBaselineGrid: e.target.checked }, false)
+                      }
+                    />
+                    <span>Show Grid</span>
+                  </label>
+                  <label className="flex items-center gap-1.5 text-xs text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={page.snapToGrid !== false}
+                      onChange={(e) =>
+                        onUpdatePage({ ...page, snapToGrid: e.target.checked }, false)
+                      }
+                    />
+                    <span>Snap to Grid</span>
+                  </label>
+                </div>
+              </div>
+
+              {onUpdateAllPages && allPages.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateAllPages((pages) =>
+                      pages.map((p) => ({
+                        ...p,
+                        marginsMm: { ...page.marginsMm },
+                        columnGapMm: page.columnGapMm,
+                        baselineGridMm: page.baselineGridMm ?? 4.23,
+                      }))
+                    )
+                  }
+                  className="w-full py-1.5 px-2.5 rounded bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-semibold"
+                >
+                  सर्व पानांवर समान मार्जिन, गटर व ग्रिड लागू करा
+                </button>
+              )}
             </section>
           </div>
         )}
