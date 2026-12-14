@@ -259,12 +259,16 @@ export interface PageTemplateDefinition {
   ) => NewspaperPage;
 }
 
+export type PdfExportMode = 'print-ready' | 'digital';
+
 export interface PrepressExportOptions {
   scope: 'all' | 'selected';
   selectedPageIds: string[];
   pageSize: PageSizeId;
   orientation: Orientation;
+  exportMode?: PdfExportMode;
   dpi: 150 | 300;
+  jpegQuality?: number;
   bleedMm: 0 | 3 | 5;
   cropMarks: boolean;
   registrationMarks: boolean;
@@ -273,3 +277,91 @@ export interface PrepressExportOptions {
   colorMode: 'rgb' | 'cmyk-server';
   pdfxMode: boolean;
 }
+
+export type NewsCategory =
+  | 'Maharashtra'
+  | 'District'
+  | 'Local'
+  | 'National'
+  | 'Business'
+  | 'Education'
+  | 'Agriculture'
+  | 'Crime'
+  | 'Politics'
+  | 'Sports'
+  | 'Technology'
+  | 'Health'
+  | 'Public Interest';
+
+export type NewsVerificationStatus = 'verified' | 'ai-sample';
+export type NewsApprovalStatus = 'approved' | 'pending' | 'rejected';
+export type NewsLengthVariant = 'short' | 'medium' | 'long';
+
+export interface NewsDraft {
+  id: string;
+  headline: string;
+  subheadline: string;
+  byline: string;
+  body: string;
+  category: NewsCategory;
+  language: 'Marathi' | 'Hindi' | 'English';
+  lengthVariant: NewsLengthVariant;
+  publicationDate: string;
+  verificationStatus: NewsVerificationStatus;
+  approvalStatus: NewsApprovalStatus;
+  verificationLabel?: string;
+  imageSrc?: string;
+  updatedAt: string;
+}
+
+export type LayoutIssueKind =
+  | 'unused-space'
+  | 'overflow'
+  | 'overlap'
+  | 'duplicate-headline'
+  | 'duplicate-article'
+  | 'missing-image'
+  | 'small-text';
+
+export type LayoutIssueSeverity = 'critical' | 'warning' | 'info';
+
+export interface UnusedRegionMm {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  areaMm2: number;
+}
+
+export interface PageLayoutIssue {
+  id: string;
+  pageId: string;
+  pageNumber: number;
+  kind: LayoutIssueKind;
+  severity: LayoutIssueSeverity;
+  elementId?: string;
+  message: string;
+}
+
+export interface PageLayoutReport {
+  pageId: string;
+  pageNumber: number;
+  pageName: string;
+  score: number; // 0..100
+  coveragePct: number; // 0..100
+  blankPct: number; // 0..100
+  status: 'ready' | 'needs-attention' | 'critical';
+  unusedRegions: UnusedRegionMm[];
+  issues: PageLayoutIssue[];
+}
+
+export interface ProjectLayoutReport {
+  overallScore: number;
+  averageCoveragePct: number;
+  readyPages: number;
+  totalPages: number;
+  pages: PageLayoutReport[];
+  totalCritical: number;
+  totalWarnings: number;
+}
+

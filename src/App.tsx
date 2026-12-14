@@ -30,7 +30,15 @@ import { TemplateGalleryModal } from './components/TemplateGalleryModal';
 import { ProjectManagerModal } from './components/ProjectManagerModal';
 import { ImageCropModal } from './components/ImageCropModal';
 import { PdfExportModal } from './components/PdfExportModal';
-import { NewsManagerModal, type NewsDraft } from './components/NewsManagerModal';
+import {
+  NewsManagerModal,
+  readNewsDrafts,
+  type NewsDraft,
+} from './components/NewsManagerModal';
+import {
+  balanceAndFillProjectPages,
+  insertNewsIntoPage,
+} from './services/layoutComposer';
 
 const MAX_HISTORY = 40;
 
@@ -1055,19 +1063,35 @@ export function App() {
     selectedElement,
   ]);
 
-  const handleInsertNews = useCallback((news: NewsDraft) => {
-    if (!activePage) return;
-    const source = project.pages.flatMap(p => p.elements).find(el => el.type === 'article' && el.article);
-    if (!source?.article) { showToast('आधी घटक जोडा मधून बातमी चौकट (Article) जोडा.'); return; }
-    const maxZ = Math.max(0, ...activePage.elements.map(el => el.zIndex));
-    const article = JSON.parse(JSON.stringify(source)) as NewspaperElement;
-    article.id = createId('art'); article.label = news.headline.slice(0, 42) || 'नवीन बातमी';
-    article.x = 14; article.y = 70; article.zIndex = maxZ + 1; article.locked = false;
-    article.article = { ...article.article!, headline: news.headline, subheadline: news.subheadline, byline: news.byline, body: news.body, linkedToId: undefined, continuedFromId: undefined, continuationInLabel: undefined, continuationOutLabel: undefined };
-    applyProjectChange(prev => ({ ...prev, pages: prev.pages.map(pg => pg.id === activePage.id ? { ...pg, elements: [...pg.elements, article] } : pg) }));
-    setSelectedElementId(article.id); setShowNewsManager(false);
-    showToast('बातमी सक्रिय पानावर जोडली. चौकट आवश्यकतेनुसार हलवा व आकार बदला.');
-  }, [activePage, project.pages, applyProjectChange, showToast]);
+  const handleInsertNews = useCallback(
+    (news: NewsDraft) => {
+      if (!activePage) return;
+      const result = insertNewsIntoPage(activePage, news, project);
+      if (!result.ok || !result.page) {
+        showToast(result.message);
+        return;
+      }
+      applyProjectChange((prev) => ({
+        ...prev,
+        pages: prev.pages.map((pg) => (pg.id === activePage.id ? result.page! : pg)),
+      }));
+      if (result.insertedElementId) {
+        setSelectedElementId(result.insertedElementId);
+      }
+      setShowNewsManager(false);
+      showToast(result.message);
+    },
+    [activePage, project, applyProjectChange, showToast]
+  );
+
+  const handleSmartBalancePages = useCallback(() => {
+    const drafts = readNewsDrafts();
+    const res = balanceAndFillProjectPages(project, drafts, flowMap);
+    if (res.placedCount > 0 || res.fixedImagesCount > 0) {
+      applyProjectChange(() => res.project, true);
+    }
+    showToast(res.summaryMessage);
+  }, [project, flowMap, applyProjectChange, showToast]);
   const cropTargetElement = useMemo(
     () => activePage?.elements.find((e) => e.id === cropElementId) ?? null,
     [activePage, cropElementId]
@@ -1132,6 +1156,7 @@ export function App() {
 
         <NewspaperCanvas
           page={activePage}
+          allPages={project.pages}
           totalPages={project.pages.length}
           pageSize={project.pageSize}
           orientation={project.orientation}
@@ -1172,6 +1197,8 @@ export function App() {
           onDeleteElement={handleDeleteElement}
           onMoveLayer={handleMoveLayer}
           onCreateContinuation={handleCreateContinuation}
+          onSmartBalancePages={handleSmartBalancePages}
+          onOpenNewsManager={() => setShowNewsManager(true)}
         />
 
         {!previewMode && (
@@ -1196,7 +1223,14 @@ export function App() {
         )}
       </div>
 
-      {showNewsManager && <NewsManagerModal onClose={() => setShowNewsManager(false)} onInsert={handleInsertNews} />}
+      {showNewsManager && (
+        <NewsManagerModal
+          pages={project.pages}
+          activePageNumber={activePage.pageNumber}
+          onClose={() => setShowNewsManager(false)}
+          onInsert={handleInsertNews}
+        />
+      )}
 
       {/* Template Picker Modal */}
       {templateModalMode && (
@@ -1372,7 +1406,16 @@ export function App() {
       {showPdfModal && (
         <PdfExportModal
           project={project}
+          flowMap={flowMap}
           renderPageElement={renderPageForPdf}
+          onApplyBalancedProject={(balanced) => {
+            applyProjectChange(() => balanced, true);
+            showToast('संतुलित केलेले प्रकल्प बदल जतन झाले.');
+          }}
+          onOpenNewsManager={() => {
+            setShowPdfModal(false);
+            setShowNewsManager(true);
+          }}
           onClose={() => {
             setShowPdfModal(false);
             setExportRenderPage(null);
