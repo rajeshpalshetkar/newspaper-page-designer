@@ -29,6 +29,7 @@ interface TopToolbarProps {
   onAddPage: () => void;
   onTogglePreview: () => void;
   onExportPdf: () => void;
+  onOpenNewsManager: () => void;
 }
 
 export const TopToolbar: React.FC<TopToolbarProps> = ({
@@ -49,6 +50,7 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
   onAddPage,
   onTogglePreview,
   onExportPdf,
+  onOpenNewsManager,
 }) => {
   return (
     <header className="h-14 bg-[#101827] text-white px-4 flex items-center justify-between gap-4 border-b border-slate-800 shrink-0">
@@ -72,6 +74,8 @@ export const TopToolbar: React.FC<TopToolbarProps> = ({
 
       {/* Zone 2: Core DTP File & Page Actions */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+        <button type="button" onClick={onOpenNewsManager} className="px-2.5 py-1.5 rounded bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold whitespace-nowrap shrink-0">✎ News Manager</button>
+
         <button
           type="button"
           onClick={onNewProject}
