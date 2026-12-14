@@ -30,6 +30,7 @@ import { TemplateGalleryModal } from './components/TemplateGalleryModal';
 import { ProjectManagerModal } from './components/ProjectManagerModal';
 import { ImageCropModal } from './components/ImageCropModal';
 import { PdfExportModal } from './components/PdfExportModal';
+import { NewsManagerModal, type NewsDraft } from './components/NewsManagerModal';
 
 const MAX_HISTORY = 40;
 
@@ -59,6 +60,7 @@ export function App() {
   const [projectModalTab, setProjectModalTab] = useState<'open' | 'new' | null>(null);
   const [cropElementId, setCropElementId] = useState<string | null>(null);
   const [showPdfModal, setShowPdfModal] = useState<boolean>(false);
+  const [showNewsManager, setShowNewsManager] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [confirmDialog, setConfirmDialog] = useState<{
     title: string;
@@ -1051,6 +1053,19 @@ export function App() {
     selectedElement,
   ]);
 
+  const handleInsertNews = useCallback((news: NewsDraft) => {
+    if (!activePage) return;
+    const source = project.pages.flatMap(p => p.elements).find(el => el.type === 'article' && el.article);
+    if (!source?.article) { showToast('आधी घटक जोडा मधून बातमी चौकट (Article) जोडा.'); return; }
+    const maxZ = Math.max(0, ...activePage.elements.map(el => el.zIndex));
+    const article = JSON.parse(JSON.stringify(source)) as NewspaperElement;
+    article.id = createId('art'); article.label = news.headline.slice(0, 42) || 'नवीन बातमी';
+    article.x = 14; article.y = 70; article.zIndex = maxZ + 1; article.locked = false;
+    article.article = { ...article.article!, headline: news.headline, subheadline: news.subheadline, byline: news.byline, body: news.body, linkedToId: undefined, continuedFromId: undefined, continuationInLabel: undefined, continuationOutLabel: undefined };
+    applyProjectChange(prev => ({ ...prev, pages: prev.pages.map(pg => pg.id === activePage.id ? { ...pg, elements: [...pg.elements, article] } : pg) }));
+    setSelectedElementId(article.id); setShowNewsManager(false);
+    showToast('बातमी सक्रिय पानावर जोडली. चौकट आवश्यकतेनुसार हलवा व आकार बदला.');
+  }, [activePage, project.pages, applyProjectChange, showToast]);
   const cropTargetElement = useMemo(
     () => activePage?.elements.find((e) => e.id === cropElementId) ?? null,
     [activePage, cropElementId]
@@ -1087,6 +1102,7 @@ export function App() {
           setEditingElementId(null);
         }}
         onExportPdf={() => setShowPdfModal(true)}
+        onOpenNewsManager={() => setShowNewsManager(true)}
       />
 
       <div className="flex-1 flex min-h-0 overflow-hidden">
@@ -1177,6 +1193,8 @@ export function App() {
           />
         )}
       </div>
+
+      {showNewsManager && <NewsManagerModal onClose={() => setShowNewsManager(false)} onInsert={handleInsertNews} />}
 
       {/* Template Picker Modal */}
       {templateModalMode && (
